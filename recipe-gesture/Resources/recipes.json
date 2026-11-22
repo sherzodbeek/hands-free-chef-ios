@@ -1,0 +1,125 @@
+{
+  "recipes": [
+    {
+      "id": "fluffy-pancakes",
+      "title": "Fluffy Pancakes",
+      "summary": "Weekend breakfast stacks with a short batter rest for extra lift.",
+      "servings": 4,
+      "ingredients": [
+        "200 g plain flour",
+        "2 tsp baking powder",
+        "1 tbsp sugar",
+        "1/2 tsp salt",
+        "300 ml milk",
+        "1 large egg",
+        "30 g melted butter, plus extra for the pan"
+      ],
+      "steps": [
+        { "text": "Whisk the flour, baking powder, sugar and salt together in a large bowl." },
+        { "text": "In a jug, whisk the milk, egg and melted butter until smooth." },
+        { "text": "Pour the wet mix into the dry mix and stir until just combined. A few lumps are fine." },
+        { "text": "Let the batter rest so the baking powder starts working.", "timerSeconds": 300 },
+        { "text": "Heat a non-stick pan over medium heat and brush it with a little butter." },
+        { "text": "Pour in a ladle of batter. Cook until bubbles appear on the surface.", "timerSeconds": 120 },
+        { "text": "Flip the pancake and cook the other side until golden.", "timerSeconds": 60 },
+        { "text": "Keep cooked pancakes warm in a low oven and repeat with the rest of the batter." }
+      ]
+    },
+    {
+      "id": "aglio-e-olio",
+      "title": "Spaghetti Aglio e Olio",
+      "summary": "Garlic, olive oil and chilli pasta that is ready in about fifteen minutes.",
+      "servings": 2,
+      "ingredients": [
+        "200 g spaghetti",
+        "4 garlic cloves, thinly sliced",
+        "5 tbsp extra-virgin olive oil",
+        "1/2 tsp chilli flakes",
+        "Small bunch of parsley, chopped",
+        "Salt",
+        "Parmesan, to serve (optional)"
+      ],
+      "steps": [
+        { "text": "Bring a large pot of well-salted water to a rolling boil." },
+        { "text": "Add the spaghetti and cook until al dente.", "timerSeconds": 540 },
+        { "text": "Meanwhile, warm the olive oil in a large pan over low heat." },
+        { "text": "Add the garlic and chilli. Cook gently until the garlic is pale gold, not brown.", "timerSeconds": 120 },
+        { "text": "Scoop out a mug of pasta water, then drain the spaghetti." },
+        { "text": "Toss the spaghetti in the garlic oil with a splash of pasta water until glossy." },
+        { "text": "Stir in the parsley, season with salt and serve with parmesan." }
+      ]
+    },
+    {
+      "id": "soft-boiled-eggs",
+      "title": "Jammy Soft-Boiled Eggs",
+      "summary": "Set whites and a jammy yolk, perfect on toast or ramen.",
+      "servings": 2,
+      "ingredients": [
+        "4 large eggs, straight from the fridge",
+        "Ice and cold water",
+        "Flaky salt and pepper"
+      ],
+      "steps": [
+        { "text": "Bring a small pot of water to a gentle boil and prepare a bowl of ice water." },
+        { "text": "Lower the eggs into the water with a spoon and cook.", "timerSeconds": 390 },
+        { "text": "Move the eggs straight into the ice bath to stop the cooking.", "timerSeconds": 120 },
+        { "text": "Tap, peel under running water, halve and season with salt and pepper." }
+      ]
+    },
+    {
+      "id": "chicken-stir-fry",
+      "title": "Weeknight Chicken Stir-Fry",
+      "summary": "Crisp vegetables and tender chicken in a quick soy-ginger sauce.",
+      "servings": 3,
+      "ingredients": [
+        "450 g chicken thighs, sliced thin",
+        "1 tbsp cornflour",
+        "3 tbsp soy sauce",
+        "1 tbsp honey",
+        "1 tbsp grated ginger",
+        "2 garlic cloves, minced",
+        "1 red pepper, sliced",
+        "1 head broccoli, in small florets",
+        "2 tbsp neutral oil",
+        "Cooked rice, to serve"
+      ],
+      "steps": [
+        { "text": "Toss the chicken with the cornflour and 1 tablespoon of soy sauce." },
+        { "text": "Mix the remaining soy sauce, honey, ginger and garlic with 3 tablespoons of water." },
+        { "text": "Heat 1 tablespoon of oil in a wok over high heat until shimmering." },
+        { "text": "Stir-fry the chicken until browned and cooked through.", "timerSeconds": 360 },
+        { "text": "Move the chicken to a plate and add the remaining oil to the wok." },
+        { "text": "Stir-fry the broccoli and pepper until bright and just tender.", "timerSeconds": 180 },
+        { "text": "Return the chicken, pour in the sauce and toss until glossy.", "timerSeconds": 60 },
+        { "text": "Serve straight away over rice." }
+      ]
+    },
+    {
+      "id": "banana-bread",
+      "title": "One-Bowl Banana Bread",
+      "summary": "Moist, deeply flavoured loaf that uses up overripe bananas.",
+      "servings": 8,
+      "ingredients": [
+        "3 very ripe bananas",
+        "75 g melted butter",
+        "150 g brown sugar",
+        "1 egg, beaten",
+        "1 tsp vanilla extract",
+        "1 tsp baking soda",
+        "Pinch of salt",
+        "190 g plain flour"
+      ],
+      "steps": [
+        { "text": "Heat the oven to 175 °C and line a loaf tin with baking paper." },
+        { "text": "Mash the bananas in a large bowl until mostly smooth." },
+        { "text": "Stir in the melted butter, then the sugar, egg and vanilla." },
+        { "text": "Sprinkle over the baking soda and salt and stir them in." },
+        { "text": "Fold in the flour until no dry streaks remain. Do not overmix." },
+        { "text": "Scrape the batter into the tin and smooth the top." },
+        { "text": "Bake until a skewer in the centre comes out clean.", "timerSeconds": 3600 },
+        { "text": "Cool in the tin on a rack.", "timerSeconds": 600 },
+        { "text": "Lift out, slice and serve." }
+      ]
+    }
+  ]
+}
