@@ -5,6 +5,7 @@ struct KitchenControlView: View {
     @State private var model: KitchenControlViewModel
     @State private var pipeline = HandTrackingPipeline()
     @State private var trackingAttempt = 0
+    @State private var motion = MotionMonitor()
     @Environment(AppSettings.self) private var settings
     @Environment(EvaluationLogger.self) private var evaluationLogger
     @Environment(\.scenePhase) private var scenePhase
@@ -22,7 +23,11 @@ struct KitchenControlView: View {
             }
             deviceStrip
             selectedDeviceCard
-            if model.tracking.cameraStatus == .running {
+            if motion.isMoving {
+                Label("Phone is moving · gestures paused", systemImage: "iphone.radiowaves.left.and.right")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.orange)
+            } else if model.tracking.cameraStatus == .running {
                 KitchenGestureHints()
             }
             controls
@@ -30,8 +35,15 @@ struct KitchenControlView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .overlay(alignment: .top) { bannerOverlay }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            motion.start()
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            motion.stop()
+        }
+        .onChange(of: motion.isMoving) { _, moving in model.gesturesPaused = moving }
         .task(id: trackingAttempt) { await runHandTracking() }
         .task(id: model.banner?.id) { await autoDismissBanner() }
         .onChange(of: scenePhase) { _, phase in

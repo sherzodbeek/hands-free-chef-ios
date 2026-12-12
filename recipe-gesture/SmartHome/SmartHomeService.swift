@@ -253,6 +253,12 @@ final class SmartHomeService {
         return send(.level(clamped, rid: Self.makeRequestID()), to: deviceID, summary: "level \(clamped)", source: source)
     }
 
+    /// Blinks a light (e.g. when a recipe timer ends); the light returns to its previous state.
+    @discardableResult
+    func flash(deviceID: String) -> Bool {
+        send(.flash(rid: Self.makeRequestID()), to: deviceID, summary: "flash", source: .automation)
+    }
+
     private func send(_ command: DeviceCommand, to deviceID: String, summary: String, source: CommandSource) -> Bool {
         guard let index = devices.firstIndex(where: { $0.id == deviceID }) else { return false }
         let name = devices[index].config.name

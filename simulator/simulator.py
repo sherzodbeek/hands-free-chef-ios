@@ -97,6 +97,7 @@ class Device:
     plugged_in: bool = True
     connected: bool = False
     boil_ends_at: float | None = None
+    flash_until: float | None = None
     client: mqtt.Client | None = field(default=None, repr=False)
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
@@ -173,6 +174,13 @@ class Device:
         rid = command.get("rid") if isinstance(command.get("rid"), str) else None
         on = command.get("on")
         level = command.get("level")
+        alert = command.get("alert")
+        if alert == "flash":
+            # Blink for 3 s (shown on the dashboard), keep the state; confirm straight away.
+            with self.lock:
+                self.flash_until = time.time() + 3
+            self.publish_state(rid=rid[:16] if rid else None)
+            return
         if on is not None and not isinstance(on, bool):
             return
         if level is not None and (not isinstance(level, int) or isinstance(level, bool)):
@@ -244,6 +252,7 @@ class Device:
                 "on": self.on, "level": self.level if self.spec.level else None,
                 "pluggedIn": self.plugged_in, "connected": self.connected,
                 "boilSecondsLeft": max(0, round(self.boil_ends_at - time.time())) if self.boil_ends_at else None,
+                "flashing": self.flash_until is not None and time.time() < self.flash_until,
             }
 
 

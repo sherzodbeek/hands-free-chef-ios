@@ -94,14 +94,20 @@ nonisolated struct DeviceState: Codable, Equatable, Sendable {
 nonisolated struct DeviceCommand: Codable, Equatable, Sendable {
     var on: Bool?
     var level: Int?
+    /// A short attention signal; "flash" makes a light blink a few times and return to its state.
+    var alert: String?
     var rid: String
 
     static func power(_ on: Bool, rid: String) -> DeviceCommand {
-        DeviceCommand(on: on, level: nil, rid: rid)
+        DeviceCommand(on: on, level: nil, alert: nil, rid: rid)
     }
 
     static func level(_ level: Int, rid: String) -> DeviceCommand {
-        DeviceCommand(on: level > 0, level: min(100, max(0, level)), rid: rid)
+        DeviceCommand(on: level > 0, level: min(100, max(0, level)), alert: nil, rid: rid)
+    }
+
+    static func flash(rid: String) -> DeviceCommand {
+        DeviceCommand(on: nil, level: nil, alert: "flash", rid: rid)
     }
 }
 

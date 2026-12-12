@@ -34,6 +34,10 @@ final class KitchenControlViewModel {
     private(set) var adjustingLevel: Int?
     /// Incremented for each acted-on gesture; drives the haptic.
     private(set) var gestureFeedbackCount = 0
+    /// True while the phone is moving: gestures and pinch are ignored.
+    var gesturesPaused = false {
+        didSet { if gesturesPaused { levelTracker.reset(); adjustingLevel = nil } }
+    }
 
     @ObservationIgnored private var levelTracker = LevelControlTracker()
     @ObservationIgnored private var quietUntilFrameTime: TimeInterval = -.infinity
@@ -66,9 +70,10 @@ final class KitchenControlViewModel {
         tracking.handle(event)
         switch event {
         case .frame(let sample):
+            guard !gesturesPaused else { return }
             updateLevel(with: sample)
         case .gesture(let gesture):
-            guard !levelTracker.isAdjusting, gesture.timestamp >= quietUntilFrameTime else { return }
+            guard !gesturesPaused, !levelTracker.isAdjusting, gesture.timestamp >= quietUntilFrameTime else { return }
             perform(gesture.type)
         case .started, .failed, .frameRateChanged:
             break

@@ -185,7 +185,8 @@ final class EvaluationLoggerTests: XCTestCase {
 
         let urls = try CSVExporter.writeFiles(for: logger, to: directory)
 
-        XCTAssertEqual(urls.count, 2)
+        XCTAssertEqual(urls.count, 3)
+        XCTAssertTrue(urls[2].lastPathComponent.hasSuffix("-commands.csv"))
         XCTAssertTrue(urls[0].lastPathComponent.hasSuffix("-events.csv"))
         XCTAssertTrue(urls[1].lastPathComponent.hasSuffix("-summary.csv"))
         XCTAssertTrue(try String(contentsOf: urls[0], encoding: .utf8).contains("ground_truth"))
@@ -195,5 +196,29 @@ final class EvaluationLoggerTests: XCTestCase {
         XCTAssertEqual(CSVExporter.escape("plain"), "plain")
         XCTAssertEqual(CSVExporter.escape("a,b"), "\"a,b\"")
         XCTAssertEqual(CSVExporter.escape("say \"hi\""), "\"say \"\"hi\"\"\"")
+    }
+
+    func testCommandCSVAndSummary() {
+        let sent = Date(timeIntervalSince1970: 1_800_000_000)
+        let commands = [
+            SmartHomeService.CommandRecord(id: "a", deviceID: "light", deviceName: "Kitchen light", summary: "on", source: .gesture, sentAt: sent, brokerAckMs: 4, roundTripMs: 40, outcome: .confirmed),
+            SmartHomeService.CommandRecord(id: "b", deviceID: "fan", deviceName: "Extractor fan", summary: "level 60", source: .touch, sentAt: sent, brokerAckMs: 6, roundTripMs: 60, outcome: .confirmed),
+            SmartHomeService.CommandRecord(id: "c", deviceID: "oven", deviceName: "Oven", summary: "on", source: .gesture, sentAt: sent, brokerAckMs: nil, roundTripMs: nil, outcome: .timedOut),
+            SmartHomeService.CommandRecord(id: "d", deviceID: "oven", deviceName: "Oven", summary: "off", source: .gesture, sentAt: sent, brokerAckMs: nil, roundTripMs: nil, outcome: .pending),
+        ]
+
+        let lines = CSVExporter.commandsCSV(commands).split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.first, CSVExporter.commandsHeader)
+        XCTAssertEqual(lines.count, 5)
+        XCTAssertTrue(lines[1].hasSuffix(",light,on,gesture,confirmed,4.000,40.000"), lines[1])
+        XCTAssertTrue(lines[3].hasSuffix(",oven,on,gesture,timed_out,,"), lines[3])
+
+        let summary = Dictionary(uniqueKeysWithValues: CSVExporter.commandSummaryRows(commands))
+        XCTAssertEqual(summary["device_commands"], "3", "Pending commands are not counted yet")
+        XCTAssertEqual(summary["device_commands_by_gesture"], "2")
+        XCTAssertEqual(summary["device_commands_confirmed"], "2")
+        XCTAssertEqual(summary["device_command_success_rate"], "0.667")
+        XCTAssertEqual(summary["device_round_trip_mean_ms"], "50.000")
+        XCTAssertEqual(summary["broker_ack_mean_ms"], "5.000")
     }
 }

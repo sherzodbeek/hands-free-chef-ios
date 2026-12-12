@@ -7,6 +7,8 @@ struct CookingView: View {
     @State private var alertPlayer = AlertPlayer()
     /// Bumped to restart hand tracking, e.g. after the user grants camera access in Settings.
     @State private var trackingAttempt = 0
+    @State private var motion = MotionMonitor()
+    @Environment(SmartHomeService.self) private var smartHome
     @Environment(AppSettings.self) private var settings
     @Environment(EvaluationLogger.self) private var evaluationLogger
     @Environment(\.scenePhase) private var scenePhase
@@ -34,6 +36,18 @@ struct CookingView: View {
                 )
             }
             backgroundTimers
+            if let suggestion = model.suggestion {
+                KitchenSuggestionCard(
+                    suggestion: suggestion,
+                    onAccept: { model.acceptSuggestion(viaGesture: false) },
+                    onDismiss: { model.dismissSuggestion(viaGesture: false) }
+                )
+            }
+            if motion.isMoving {
+                Label("Phone is moving · gestures paused", systemImage: "iphone.radiowaves.left.and.right")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.orange)
+            }
             if settings.evaluationMode {
                 EvaluationOverlayView(model: model, logger: evaluationLogger)
             } else if model.cameraStatus == .running {
@@ -44,9 +58,20 @@ struct CookingView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .overlay(alignment: .top) { bannerOverlay }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            model.kitchen = smartHome
+            model.suggestionsEnabled = settings.kitchenSuggestions
+            model.flashLightOnTimer = settings.flashLightOnTimer
+            motion.start()
+        }
         .onAppear(perform: runDemoActionsFromLaunchEnvironment)
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            motion.stop()
+        }
+        .onChange(of: motion.isMoving) { _, moving in model.gesturesPaused = moving }
+        .animation(.snappy, value: model.suggestion)
         .task { await runClock() }
         .task(id: trackingAttempt) { await runHandTracking() }
         .onChange(of: scenePhase) { _, phase in
@@ -212,6 +237,34 @@ struct CookingView: View {
 
 // MARK: - Subviews
 
+/// A context-aware smart-kitchen suggestion: ✋ or "Yes" switches the device on, ✊ or "Not now" dismisses.
+struct KitchenSuggestionCard: View {
+    let suggestion: KitchenContextRules.Suggestion
+    let onAccept: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(suggestion.text, systemImage: suggestion.systemImage)
+                .font(.title3.bold())
+            HStack(spacing: 12) {
+                Text("✋ yes · ✊ no")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Not now", action: onDismiss)
+                    .buttonStyle(.bordered)
+                Button("Yes", action: onAccept)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(16)
+        .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.orange.opacity(0.5)))
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
 /// Reminder of the four gestures, shown while the camera is watching.
 private struct GestureHintRow: View {
     var body: some View {
@@ -328,4 +381,5 @@ private struct TimerCard: View {
     ))
     .environment(AppSettings())
     .environment(EvaluationLogger())
+    .environment(SmartHomeService())
 }

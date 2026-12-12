@@ -22,6 +22,9 @@
   .card.on { border-color: var(--accent); }
   .card.light.on { box-shadow: 0 0 calc(var(--glow) * 40px) rgba(246, 195, 67, .9); }
   .icon { font-size: 40px; line-height: 1; }
+  .card.flashing { animation: flash 0.8s steps(2, jump-none) infinite; }
+  @keyframes flash { from { background: var(--on); } to { background: var(--card); } }
+  @media (prefers-reduced-motion: reduce) { .card.flashing { animation: none; background: var(--on); } }
   .fan.on .icon { display: inline-block; animation: spin calc(2s / max(var(--speed), .1)) linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .fan.on .icon { animation: none; } }
@@ -76,6 +79,7 @@
     if (!d.pluggedIn) return "Unplugged";
     if (!d.connected) return "Connecting…";
     if (d.kind === "blinds") return d.level > 0 ? `${d.level}% open` : "Closed";
+    if (d.flashing) return "Flashing (timer done!)";
     if (d.kind === "kettle" && d.on) return `Boiling… ${d.boilSecondsLeft ?? ""}s`;
     if (d.level !== null && d.on) return `On · ${d.level}%`;
     return d.on ? "On" : "Off";
@@ -96,7 +100,7 @@
       const level = d.level ?? (d.on ? 100 : 0);
       const online = d.pluggedIn && d.connected;
       return el("div", {
-          class: `card ${d.kind}${d.on && online ? " on" : ""}`,
+          class: `card ${d.kind}${d.on && online ? " on" : ""}${d.flashing ? " flashing" : ""}`,
           style: `--glow:${level / 100};--speed:${level / 100}`
         },
         el("div", { class: "icon" }, ICONS[d.kind] ?? "❔"),

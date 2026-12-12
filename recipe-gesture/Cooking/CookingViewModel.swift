@@ -36,6 +36,16 @@ final class CookingViewModel {
     /// Camera, hand and fps/latency state (updated per frame; only small views read it).
     let tracking = HandTrackingMonitor()
 
+    /// A context-aware smart-kitchen suggestion waiting for ✋ (yes) or ✊ (no).
+    private(set) var suggestion: KitchenContextRules.Suggestion?
+    /// True while the phone is moving: gestures are ignored.
+    var gesturesPaused = false
+
+    /// Smart-kitchen integration; nil (or disconnected) means no suggestions and no light flash.
+    @ObservationIgnored var kitchen: SmartHomeService?
+    @ObservationIgnored var suggestionsEnabled = true
+    @ObservationIgnored var flashLightOnTimer = true
+    @ObservationIgnored private var rules = KitchenContextRules()
     @ObservationIgnored private let clock: () -> Date
 
     var cameraStatus: CameraStatus { tracking.cameraStatus }
@@ -114,10 +124,72 @@ final class CookingViewModel {
                 finishedSteps.append(index)
             }
         }
+        updateSuggestion()
         guard let firstFinished = finishedSteps.first else { return }
         timerFinishedCount += 1
         let text = firstFinished == currentIndex ? "Timer done!" : "Step \(firstFinished + 1) timer done!"
         banner = CookingBanner(text: text, systemImage: "bell.fill", isPositive: true)
+        if flashLightOnTimer, let kitchen, kitchen.isConnected, let light = kitchenLight {
+            kitchen.flash(deviceID: light.id)
+        }
+    }
+
+    // MARK: - Smart-kitchen suggestions
+
+    private var kitchenLight: SmartDevice? {
+        kitchen?.devices.first { $0.config.kind == .light && $0.online }
+    }
+
+    private var oven: SmartDevice? {
+        kitchen?.devices.first { $0.online && $0.config.name.localizedCaseInsensitiveContains("oven") }
+    }
+
+    private func updateSuggestion() {
+        guard suggestionsEnabled, let kitchen, kitchen.isConnected else {
+            suggestion = nil
+            return
+        }
+        let input = KitchenContextRules.Input(
+            time: now.timeIntervalSinceReferenceDate,
+            sceneBrightness: tracking.sceneBrightness,
+            stepIndex: currentIndex,
+            stepText: currentStep.text,
+            lightIsOn: kitchenLight.map { $0.isOn || $0.pendingRequestID != nil },
+            ovenIsOn: oven.map { $0.isOn || $0.pendingRequestID != nil }
+        )
+        let next = rules.suggestion(for: input)
+        if next != suggestion { suggestion = next }
+    }
+
+    /// ✋ or the Yes button: switch the suggested device on.
+    func acceptSuggestion(viaGesture: Bool) {
+        guard let suggestion, let kitchen else { return }
+        rules.dismiss(suggestion, at: clock().timeIntervalSinceReferenceDate)
+        self.suggestion = nil
+        let device: SmartDevice?
+        switch suggestion {
+        case .turnOnLight: device = kitchenLight
+        case .turnOnOven: device = oven
+        }
+        guard let device else { return }
+        let sent = kitchen.setPower(true, deviceID: device.id, source: viaGesture ? .gesture : .touch)
+        if viaGesture {
+            gestureFeedbackCount += 1
+            banner = sent
+                ? CookingBanner(text: "\(device.config.name) on", systemImage: suggestion.systemImage, isPositive: true)
+                : CookingBanner(text: kitchen.notice?.text ?? "Command not sent", systemImage: "exclamationmark.triangle.fill", isPositive: false)
+        }
+    }
+
+    /// ✊ or the Not now button.
+    func dismissSuggestion(viaGesture: Bool) {
+        guard let suggestion else { return }
+        rules.dismiss(suggestion, at: clock().timeIntervalSinceReferenceDate)
+        self.suggestion = nil
+        if viaGesture {
+            gestureFeedbackCount += 1
+            banner = CookingBanner(text: "OK, not now", systemImage: "hand.raised.slash", isPositive: false)
+        }
     }
 
     // MARK: - Hand tracking
@@ -128,7 +200,13 @@ final class CookingViewModel {
 
     func handle(_ event: HandTrackingEvent) {
         tracking.handle(event)
-        if case .gesture(let gesture) = event {
+        guard case .gesture(let gesture) = event, !gesturesPaused else { return }
+        // While a suggestion is showing, ✋ means yes and ✊ means no (instead of the timer).
+        if suggestion != nil, gesture.type == .openPalm {
+            acceptSuggestion(viaGesture: true)
+        } else if suggestion != nil, gesture.type == .fist {
+            dismissSuggestion(viaGesture: true)
+        } else {
             perform(Self.action(for: gesture.type), viaGesture: true)
         }
     }
