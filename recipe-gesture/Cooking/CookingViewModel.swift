@@ -18,23 +18,9 @@ struct CookingBanner: Equatable, Identifiable {
     let isPositive: Bool
 }
 
-/// What the front camera is doing, for the corner preview and permission messaging.
-enum CameraStatus: Equatable {
-    case off
-    case starting
-    case running
-    case denied
-    case restricted
-    case unavailable(String)
-}
-
 @Observable
 final class CookingViewModel {
     enum Direction { case forward, backward }
-
-    /// Rolling window used for the live fps / latency readout.
-    private static let statsWindow: TimeInterval = 1.0
-    private static let latencySampleCount = 30
 
     let recipe: Recipe
     private(set) var currentIndex = 0
@@ -47,17 +33,27 @@ final class CookingViewModel {
     /// Incremented whenever any step timer finishes; drives haptic + sound.
     private(set) var timerFinishedCount = 0
 
-    // Hand tracking (updated per frame; only the camera corner and evaluation overlay read these)
-    private(set) var cameraStatus: CameraStatus = .off
-    private(set) var latestHand: HandFrame?
-    private(set) var processedFrameRate: Double = 0
-    private(set) var averageLatencyMs: Double = 0
-    private(set) var captureFrameRate: Int32 = CameraService.nominalFrameRate
-    private(set) var lastGesture: RecognizedGesture?
+    /// Camera, hand and fps/latency state (updated per frame; only small views read it).
+    let tracking = HandTrackingMonitor()
 
+    /// A context-aware smart-kitchen suggestion waiting for ✋ (yes) or ✊ (no).
+    private(set) var suggestion: KitchenContextRules.Suggestion?
+    /// True while the phone is moving: gestures are ignored.
+    var gesturesPaused = false
+
+    /// Smart-kitchen integration; nil (or disconnected) means no suggestions and no light flash.
+    @ObservationIgnored var kitchen: SmartHomeService?
+    @ObservationIgnored var suggestionsEnabled = true
+    @ObservationIgnored var flashLightOnTimer = true
+    @ObservationIgnored private var rules = KitchenContextRules()
     @ObservationIgnored private let clock: () -> Date
-    @ObservationIgnored private var recentFrameTimestamps: [TimeInterval] = []
-    @ObservationIgnored private var recentLatencies: [Double] = []
+
+    var cameraStatus: CameraStatus { tracking.cameraStatus }
+    var latestHand: HandFrame? { tracking.latestHand }
+    var processedFrameRate: Double { tracking.processedFrameRate }
+    var averageLatencyMs: Double { tracking.averageLatencyMs }
+    var captureFrameRate: Int32 { tracking.captureFrameRate }
+    var lastGesture: RecognizedGesture? { tracking.lastGesture }
 
     init(recipe: Recipe, clock: @escaping () -> Date = Date.init) {
         precondition(!recipe.steps.isEmpty, "Recipe '\(recipe.id)' has no steps")
@@ -128,35 +124,93 @@ final class CookingViewModel {
                 finishedSteps.append(index)
             }
         }
+        updateSuggestion()
         guard let firstFinished = finishedSteps.first else { return }
         timerFinishedCount += 1
         let text = firstFinished == currentIndex ? "Timer done!" : "Step \(firstFinished + 1) timer done!"
         banner = CookingBanner(text: text, systemImage: "bell.fill", isPositive: true)
+        if flashLightOnTimer, let kitchen, kitchen.isConnected, let light = kitchenLight {
+            kitchen.flash(deviceID: light.id)
+        }
+    }
+
+    // MARK: - Smart-kitchen suggestions
+
+    private var kitchenLight: SmartDevice? {
+        kitchen?.devices.first { $0.config.kind == .light && $0.online }
+    }
+
+    private var oven: SmartDevice? {
+        kitchen?.devices.first { $0.online && $0.config.name.localizedCaseInsensitiveContains("oven") }
+    }
+
+    private func updateSuggestion() {
+        guard suggestionsEnabled, let kitchen, kitchen.isConnected else {
+            suggestion = nil
+            return
+        }
+        let input = KitchenContextRules.Input(
+            time: now.timeIntervalSinceReferenceDate,
+            sceneBrightness: tracking.sceneBrightness,
+            stepIndex: currentIndex,
+            stepText: currentStep.text,
+            lightIsOn: kitchenLight.map { $0.isOn || $0.pendingRequestID != nil },
+            ovenIsOn: oven.map { $0.isOn || $0.pendingRequestID != nil }
+        )
+        let next = rules.suggestion(for: input)
+        if next != suggestion { suggestion = next }
+    }
+
+    /// ✋ or the Yes button: switch the suggested device on.
+    func acceptSuggestion(viaGesture: Bool) {
+        guard let suggestion, let kitchen else { return }
+        rules.dismiss(suggestion, at: clock().timeIntervalSinceReferenceDate)
+        self.suggestion = nil
+        let device: SmartDevice?
+        switch suggestion {
+        case .turnOnLight: device = kitchenLight
+        case .turnOnOven: device = oven
+        }
+        guard let device else { return }
+        let sent = kitchen.setPower(true, deviceID: device.id, source: viaGesture ? .gesture : .touch)
+        if viaGesture {
+            gestureFeedbackCount += 1
+            if sent {
+                banner = CookingBanner(text: "\(device.config.name) on", systemImage: suggestion.systemImage, isPositive: true)
+            } else {
+                let notice = kitchen.notice
+                banner = CookingBanner(text: notice?.text ?? "Command not sent", systemImage: "exclamationmark.triangle.fill", isPositive: false)
+                if let notice { kitchen.clearNotice(id: notice.id) } // shown once, as the banner
+            }
+        }
+    }
+
+    /// ✊ or the Not now button.
+    func dismissSuggestion(viaGesture: Bool) {
+        guard let suggestion else { return }
+        rules.dismiss(suggestion, at: clock().timeIntervalSinceReferenceDate)
+        self.suggestion = nil
+        if viaGesture {
+            gestureFeedbackCount += 1
+            banner = CookingBanner(text: "OK, not now", systemImage: "hand.raised.slash", isPositive: false)
+        }
     }
 
     // MARK: - Hand tracking
 
     func setCameraStatus(_ status: CameraStatus) {
-        cameraStatus = status
-        if status != .running {
-            latestHand = nil
-        }
+        tracking.setCameraStatus(status)
     }
 
     func handle(_ event: HandTrackingEvent) {
-        switch event {
-        case .started:
-            cameraStatus = .running
-        case .failed(let message):
-            cameraStatus = .unavailable(message)
-            latestHand = nil
-        case .frameRateChanged(let fps):
-            captureFrameRate = fps
-        case .frame(let sample):
-            latestHand = sample.hand
-            updateStats(with: sample)
-        case .gesture(let gesture):
-            lastGesture = gesture
+        tracking.handle(event)
+        guard case .gesture(let gesture) = event, !gesturesPaused else { return }
+        // While a suggestion is showing, ✋ means yes and ✊ means no (instead of the timer).
+        if suggestion != nil, gesture.type == .openPalm {
+            acceptSuggestion(viaGesture: true)
+        } else if suggestion != nil, gesture.type == .fist {
+            dismissSuggestion(viaGesture: true)
+        } else {
             perform(Self.action(for: gesture.type), viaGesture: true)
         }
     }
@@ -168,18 +222,6 @@ final class CookingViewModel {
         case .openPalm: return .startTimer
         case .fist: return .pauseTimer
         }
-    }
-
-    private func updateStats(with sample: FrameSample) {
-        recentFrameTimestamps.append(sample.timestamp)
-        recentFrameTimestamps.removeAll { sample.timestamp - $0 > Self.statsWindow }
-        processedFrameRate = Double(recentFrameTimestamps.count) / Self.statsWindow
-
-        recentLatencies.append(sample.latencyMs)
-        if recentLatencies.count > Self.latencySampleCount {
-            recentLatencies.removeFirst(recentLatencies.count - Self.latencySampleCount)
-        }
-        averageLatencyMs = recentLatencies.reduce(0, +) / Double(recentLatencies.count)
     }
 
     private func apply(_ action: CookingAction) -> CookingBanner {

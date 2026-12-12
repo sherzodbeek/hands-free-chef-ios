@@ -54,7 +54,7 @@ struct CSVExporter {
 
     // MARK: - Summary
 
-    static func summaryCSV(for logger: EvaluationLogger) -> String {
+    static func summaryCSV(for logger: EvaluationLogger, commands: [SmartHomeService.CommandRecord] = []) -> String {
         let summary = logger.evaluation.summary
         let latency = logger.latencyStats
         let duration = sessionDuration(logger)
@@ -89,20 +89,67 @@ struct CSVExporter {
             rows.append(("\(type.rawValue)_recall", tally.performed > 0 ? decimal(Double(tally.correct) / Double(tally.performed)) : ""))
         }
 
+        rows += commandSummaryRows(commands)
+
         let lines = ["metric,value"] + rows.map { "\(escape($0.0)),\(escape($0.1))" }
         return lines.joined(separator: "\n") + "\n"
     }
 
+    // MARK: - Smart-kitchen commands
+
+    static let commandsHeader = "sent_at,device,command,source,outcome,broker_ack_ms,round_trip_ms"
+
+    /// One row per device command: when, what, how it was triggered, and how long the broker
+    /// (PUBACK) and the device (confirmed state) took.
+    static func commandsCSV(_ commands: [SmartHomeService.CommandRecord]) -> String {
+        let rows = commands.map { record in
+            [
+                wallTimeFormatter.string(from: record.sentAt), record.deviceID, record.summary,
+                record.source.rawValue, record.outcome.rawValue,
+                record.brokerAckMs.map(decimal) ?? "", record.roundTripMs.map(decimal) ?? "",
+            ].map(escape).joined(separator: ",")
+        }
+        return ([commandsHeader] + rows).joined(separator: "\n") + "\n"
+    }
+
+    static func commandSummaryRows(_ commands: [SmartHomeService.CommandRecord]) -> [(String, String)] {
+        // Pending commands have no result yet; superseded ones were replaced on purpose (the stream
+        // of level updates while pinching), so neither counts towards the success rate.
+        let finished = commands.filter { $0.outcome != .pending && $0.outcome != .superseded }
+        let confirmed = finished.filter { $0.outcome == .confirmed }
+        let roundTrips = LatencyStats(latencies: confirmed.compactMap(\.roundTripMs))
+        let acks = LatencyStats(latencies: commands.compactMap(\.brokerAckMs))
+        return [
+            ("device_commands", String(finished.count)),
+            ("device_commands_superseded", String(commands.filter { $0.outcome == .superseded }.count)),
+            ("device_commands_by_gesture", String(finished.filter { $0.source == .gesture }.count)),
+            ("device_commands_confirmed", String(confirmed.count)),
+            ("device_commands_timed_out", String(finished.filter { $0.outcome == .timedOut }.count)),
+            ("device_commands_failed", String(finished.filter { $0.outcome == .failed }.count)),
+            ("device_command_success_rate", finished.isEmpty ? "" : decimal(Double(confirmed.count) / Double(finished.count))),
+            ("broker_ack_mean_ms", acks.count > 0 ? decimal(acks.mean) : ""),
+            ("device_round_trip_mean_ms", roundTrips.count > 0 ? decimal(roundTrips.mean) : ""),
+            ("device_round_trip_median_ms", roundTrips.count > 0 ? decimal(roundTrips.median) : ""),
+            ("device_round_trip_p95_ms", roundTrips.count > 0 ? decimal(roundTrips.p95) : ""),
+        ]
+    }
+
     // MARK: - Files
 
-    /// Writes both CSVs into `directory` and returns their URLs (events first).
-    static func writeFiles(for logger: EvaluationLogger, to directory: URL = FileManager.default.temporaryDirectory) throws -> [URL] {
-        let stamp = fileDateFormatter.string(from: logger.sessionStartDate ?? Date())
+    /// Writes the events, summary and device-command CSVs into `directory` and returns their URLs.
+    static func writeFiles(
+        for logger: EvaluationLogger,
+        commands: [SmartHomeService.CommandRecord] = [],
+        to directory: URL = FileManager.default.temporaryDirectory
+    ) throws -> [URL] {
+        let stamp = fileDateFormatter.string(from: logger.sessionStartDate ?? commands.first?.sentAt ?? Date())
         let eventsURL = directory.appendingPathComponent("HandsFreeChef-eval-\(stamp)-events.csv")
         let summaryURL = directory.appendingPathComponent("HandsFreeChef-eval-\(stamp)-summary.csv")
+        let commandsURL = directory.appendingPathComponent("HandsFreeChef-eval-\(stamp)-commands.csv")
         try eventsCSV(for: logger).write(to: eventsURL, atomically: true, encoding: .utf8)
-        try summaryCSV(for: logger).write(to: summaryURL, atomically: true, encoding: .utf8)
-        return [eventsURL, summaryURL]
+        try summaryCSV(for: logger, commands: commands).write(to: summaryURL, atomically: true, encoding: .utf8)
+        try commandsCSV(commands).write(to: commandsURL, atomically: true, encoding: .utf8)
+        return [eventsURL, summaryURL, commandsURL]
     }
 
     // MARK: - Formatting

@@ -5,6 +5,8 @@ struct HandsFreeChefApp: App {
     @State private var settings = AppSettings()
     @State private var evaluationLogger = EvaluationLogger()
     @State private var recipeStore: RecipeStore
+    @State private var brokerSettings = BrokerSettings()
+    @State private var smartHome = SmartHomeService()
 
     init() {
         let bundled: Result<[Recipe], RecipeLoaderError>
@@ -20,10 +22,12 @@ struct HandsFreeChefApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RecipeListView()
+            RootView()
                 .environment(recipeStore)
                 .environment(settings)
                 .environment(evaluationLogger)
+                .environment(brokerSettings)
+                .environment(smartHome)
         }
     }
 }

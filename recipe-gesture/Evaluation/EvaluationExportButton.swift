@@ -4,6 +4,7 @@ import UIKit
 /// Writes the session CSVs and opens the share sheet. Shows an alert if writing fails.
 struct EvaluationExportButton<Label: View>: View {
     let logger: EvaluationLogger
+    @Environment(SmartHomeService.self) private var smartHome
     @ViewBuilder let label: () -> Label
 
     @State private var exportedFiles: ExportedFiles?
@@ -11,7 +12,7 @@ struct EvaluationExportButton<Label: View>: View {
 
     var body: some View {
         Button(action: export, label: label)
-            .disabled(logger.isEmpty)
+            .disabled(logger.isEmpty && smartHome.commands.isEmpty)
             .sheet(item: $exportedFiles) { files in
                 ShareSheet(items: files.urls)
                     .presentationDetents([.medium, .large])
@@ -25,7 +26,7 @@ struct EvaluationExportButton<Label: View>: View {
 
     private func export() {
         do {
-            exportedFiles = ExportedFiles(urls: try CSVExporter.writeFiles(for: logger))
+            exportedFiles = ExportedFiles(urls: try CSVExporter.writeFiles(for: logger, commands: smartHome.commands))
         } catch {
             errorMessage = "The evaluation CSV could not be written: \(error.localizedDescription)"
         }
