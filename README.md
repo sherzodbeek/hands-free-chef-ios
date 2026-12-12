@@ -1,12 +1,16 @@
 # HandsFree Chef
 
-A touchless recipe reader for iPhone. Prop the phone up on the kitchen counter and move
-through a recipe with hand gestures in front of the front camera, so you never touch the
+A touchless recipe reader and smart-kitchen controller for iPhone. Prop the phone up on the
+kitchen counter and move through a recipe, and switch the kitchen light, extractor fan, oven,
+kettle and blinds, with hand gestures in front of the front camera, so you never touch the
 screen with messy hands.
 
-- SwiftUI, iOS 27+, iPhone only (portrait), no third-party dependencies
+- SwiftUI, iOS 27+, iPhone only (portrait), no third-party dependencies in the app
 - Front camera via AVFoundation, hand tracking via Vision `VNDetectHumanHandPoseRequest`
-- Everything runs on the device: no network, no accounts, no recording
+- Smart-home devices over **MQTT 3.1.1 with TLS**, a protocol client written from scratch on
+  Apple's Network framework; a simulated kitchen runs on your Mac
+- Camera images never leave the phone; the only network traffic is device commands and states
+  on your own Wi-Fi
 
 ## Contents
 
@@ -15,13 +19,17 @@ screen with messy hands.
 3. [Running on an iPhone](#running-on-an-iphone)
 4. [Presentation](#presentation) · [Screenshots](#screenshots) · [Using cooking mode](#using-cooking-mode) · [Adding your own recipes](#adding-your-own-recipes) · [Gestures](#gestures)
 5. [How gesture recognition works](#how-gesture-recognition-works) — the algorithm and the code behind it, with [worked examples](#worked-examples-with-real-numbers)
-6. [Tuning `GestureConfig`](#tuning-gestureconfig) · [Evaluation mode](#evaluation-mode-for-the-course-report) · [Architecture](#architecture)
+6. [Smart Kitchen (IoT)](#smart-kitchen-iot) — MQTT, the simulator, setup, security and reliability
+7. [Tuning `GestureConfig`](#tuning-gestureconfig) · [Evaluation mode](#evaluation-mode-for-the-course-report) · [Architecture](#architecture)
 
 ## Requirements
 
 - A Mac with **Xcode 27.2** or newer (free from the Mac App Store).
 - An **Apple ID** signed in to Xcode. A free account is enough to run on your own iPhone.
 - An **iPhone running iOS 27** or newer, and a USB-C / Lightning cable for the first connection.
+- For the Smart Kitchen: [Homebrew](https://brew.sh) to install the Mosquitto broker, and
+  Python 3 for the simulated devices (`setup.sh` installs its one package, `paho-mqtt`, into
+  `simulator/.venv`). The iPhone and Mac must share a Wi-Fi network.
 - **Gestures need a real device.** The iOS Simulator has no front camera, so it shows
   "Camera unavailable" and only the touch buttons work there.
 
@@ -44,6 +52,8 @@ screen with messy hands.
 
 ```
 recipe-gesture.xcodeproj        the Xcode project (targets, build settings, scheme)
+Config/Info.plist               extra Info.plist keys (Bonjour service type)
+simulator/                      smart-kitchen simulator (broker setup, devices, dashboard)
 recipe-gesture/                 app source code (every file here is compiled automatically)
   App/                          app entry point, settings
   Recipes/                      recipe models, storage, list / detail / editor screens
@@ -52,6 +62,7 @@ recipe-gesture/                 app source code (every file here is compiled aut
   Vision/                       Vision hand-pose detection → HandFrame, joint overlay
   Gestures/                     GestureConfig, GestureClassifier, HandTrackingPipeline
   Evaluation/                   evaluation logger, metrics, CSV export
+  SmartHome/                    MQTT client, smart-kitchen devices, kitchen screens
   Resources/                    recipes.json, timer chime
 recipe-gestureTests/            unit tests (XCTest)
 scripts/                        generators for the chime and app icon
@@ -116,7 +127,9 @@ xcodebuild test -project recipe-gesture.xcodeproj -scheme recipe-gesture \
   -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-The tests use synthetic joint data, so they run fine in the simulator.
+The tests use synthetic joint data and a fake MQTT connection, so they run fine in the
+simulator (151 tests; the 3 end-to-end MQTT tests are skipped unless the kitchen simulator is
+running, see [Testing the IoT part](#testing-the-iot-part)).
 
 ## Presentation
 
@@ -134,8 +147,15 @@ and worked examples of every calculation.
 <img src="docs/screenshots/evaluation.png" width="200" alt="Cooking mode with the evaluation panel">
 </p>
 
-From left: recipe list · recipe details · a recognised swipe shows the "Next step →" banner ·
-a held open palm starts the step timer · evaluation mode panel. Taken in the iOS Simulator,
+<p>
+<img src="docs/screenshots/kitchen.png" width="200" alt="Smart Kitchen tab with five devices, the kettle offline">
+<img src="docs/screenshots/kitchen-handsfree.png" width="200" alt="Hands-free kitchen control with the kitchen light selected">
+</p>
+
+Top row, from left: recipe list · recipe details · a recognised swipe shows the "Next step →" banner ·
+a held open palm starts the step timer · evaluation mode panel. Bottom row: the Smart Kitchen
+tab connected over TLS (the kettle was unplugged on the simulator, so its Last Will marked it
+offline) · hands-free kitchen control. Taken in the iOS Simulator,
 which has no camera, so the corner preview says "Camera unavailable"; on an iPhone it shows
 your hand (and its joints when *Draw hand joints* is on).
 
@@ -389,6 +409,207 @@ Pointing with one finger gives 1 extended and 3 curled: not 4 of 4, so no pose.
   **15 fps** and the hold count is scaled to 6 frames, so a hold still takes ≈ 0.4 s.
 - Results reach the UI through an **`AsyncStream`**, read with `for await` on the main actor.
 
+## Smart Kitchen (IoT)
+
+The **Kitchen** tab controls smart-kitchen devices with the same hand gestures. Because this is
+a course project without real hardware, the devices are simulated on your Mac, but they talk to
+the app exactly as real devices would: over the network, through an MQTT broker, encrypted.
+
+### What MQTT is
+
+MQTT (Message Queuing Telemetry Transport) is the standard messaging protocol for IoT devices.
+Devices do not talk to each other directly: everyone connects to one server, the **broker**,
+and **publishes** messages to named **topics** or **subscribes** to topics to receive them.
+
+```
+ iPhone app ──publish──▶  hfc/kitchen/light/set    {"on":true,"rid":"3fa1c2d0"}  ──▶ kitchen light
+            ◀─────────── hfc/kitchen/light/state  {"on":true,"level":80,"rid":"3fa1c2d0"} ◀── publishes
+                                      ▲
+                          Mosquitto broker on your Mac (TLS, port 8883)
+```
+
+Features this project uses:
+
+| MQTT feature | Used for |
+|---|---|
+| **QoS 1** (at least once) | Every command is resent until the broker acknowledges it (PUBACK). |
+| **Retained messages** | The broker keeps each device's last `config`, `state` and `availability`, so the app knows everything the moment it connects. |
+| **Last Will** | Each device registers "offline" on its `availability` topic; if it vanishes (Wi-Fi drop, unplugged), the broker publishes it automatically. |
+| **Wildcards** | The app subscribes to `hfc/kitchen/+/config` etc., so new devices appear without code changes. |
+| **Keep-alive** | Ping every 15 s; a silent connection is detected and replaced. |
+
+### Topics and messages
+
+| Topic | Published by | Retained | Payload |
+|---|---|---|---|
+| `hfc/kitchen/<id>/config` | device | yes | `{"id","name","kind":"light/fan/plug/kettle/blinds","level":bool,"confirm":bool,"order"}` |
+| `hfc/kitchen/<id>/state` | device | yes | `{"on":bool,"level":0-100,"rid":"<request id>"}` |
+| `hfc/kitchen/<id>/availability` | device / broker (Last Will) | yes | `online` / `offline` |
+| `hfc/kitchen/<id>/set` | app, QoS 1 | no | `{"on":bool}`, `{"on":bool,"level":0-100}` or `{"alert":"flash"}`, always with `"rid"` |
+
+**Command confirmation.** Each command carries a random request ID (`rid`). The device applies
+it and publishes its new state with the same `rid`; only then does the app show the change. The
+app measures two times per command: **broker ack** (PUBACK) and **round trip** (confirmed state).
+No confirmation within 2.5 s → "Kitchen light didn't respond".
+
+### The simulated kitchen
+
+| Device | Kind | Level | Notes |
+|---|---|---|---|
+| Kitchen light | light | brightness | blinks when a recipe timer ends |
+| Extractor fan | fan | speed | |
+| Oven | smart plug | – | needs confirmation to switch **on** (safety) |
+| Kettle | kettle | – | switches itself off after boiling (30 s), so the app sees device-initiated changes |
+| Window blinds | blinds | open % | |
+
+Each device is its own MQTT client with its own Last Will, like separate hardware. The
+dashboard at **http://localhost:8080** shows them live with the last 60 MQTT messages, and lets
+you act "physically": **Switch** flips a device's own switch (the app updates within a moment),
+**Unplug** cuts its connection without warning (the broker announces it offline).
+
+### Setting it up
+
+On the Mac (once):
+
+```sh
+brew install mosquitto              # the MQTT broker
+cd ~/development/recipie-app/recipe-gesture
+./simulator/setup.sh                # certificates, accounts, broker config; prints the app password
+```
+
+`setup.sh` creates everything under `simulator/runtime/` (not committed) and copies the
+certificate authority into the app as `Resources/mqtt-ca.pem`, so **build and install the app
+from Xcode after running it** (⌘R).
+
+Every time you want to use it:
+
+```sh
+./simulator/run.sh                  # broker + Bonjour advertisement + devices + dashboard; Ctrl-C stops
+```
+
+On the iPhone (once): the iPhone and Mac must be on the **same Wi-Fi**.
+1. Open the **Kitchen** tab → **Set up**, or Settings → Smart Kitchen → Kitchen hub.
+2. Username `hfc-app`; paste the password `setup.sh` printed → **Save password and connect**.
+3. Allow **Local Network** access when iOS asks. If macOS asks whether `mosquitto` may accept
+   incoming connections, choose **Allow**.
+
+"Find the hub automatically" uses Bonjour (`_mqtt._tcp`). If that doesn't work on your network,
+turn it off and type the Mac's address, which `run.sh` prints ("This Mac 192.168.x.x").
+
+### Controlling devices
+
+**Touch:** each card has **Turn on/off** and, for light, fan and blinds, a level slider.
+
+**Hands-free:** tap **Hands-free control**.
+
+| Gesture | Action |
+|---|---|
+| 👈 swipe right → left | next device |
+| 👉 swipe left → right | previous device |
+| ✋ open palm held | switch on (the oven asks for a second ✋ within 5 s) |
+| ✊ fist held | switch off (never needs confirmation) |
+| 🤏 pinch thumb + index, then raise or lower the hand | set the level 0–100 %; open the fingers to finish |
+
+**Pinch-and-move algorithm** (`Gestures/LevelControlTracker.swift`):
+1. Hand size = distance(wrist, middle knuckle); pinch ratio = distance(thumb tip, index tip) ÷ hand size,
+   so it works at any distance from the camera.
+2. Ratio < 0.35 for 4 frames in a row → adjusting starts from the device's current level.
+3. Level = start level + (hand height now − height at start) ÷ 0.35 × 100, clamped to 0–100.
+   Example: start 40 %, hand raised by 0.07 of the image height → 40 + 0.07 ÷ 0.35 × 100 = **60 %**.
+4. Ratio > 0.55 (fingers open) or hand lost → finished; the final level is sent.
+   Updates are sent at most 5 times a second, and other gestures are ignored while pinching
+   and for 0.6 s after.
+
+### Context-aware features in cooking mode
+
+| Context | Sensor | What happens |
+|---|---|---|
+| Kitchen is dark | camera exposure metadata (EXIF brightness, APEX Bv below 0 for 3 s) | "It's dark in here. Turn the kitchen light on?" |
+| Step mentions the oven ("oven", "preheat", "bake") | recipe text | "This step needs the oven. Switch it on?" |
+| A recipe timer finishes | timer | the kitchen light blinks (besides the chime) |
+| Phone is picked up or moving | accelerometer + gyroscope (Core Motion) | gestures pause until the phone is still for 0.8 s |
+
+While a suggestion is shown, **✋ accepts** and **✊ dismisses** (instead of starting or pausing
+the timer), or tap Yes / Not now. Dismissed suggestions stay quiet: the light for 5 minutes, the
+oven for that step. Both features can be switched off in Settings → Smart Kitchen. The camera's
+brightness reading comes from exposure metadata because auto-exposure hides darkness in the
+pixels themselves.
+
+### Security and privacy
+
+| Measure | Where |
+|---|---|
+| **TLS** (1.2+, the simulator negotiates 1.3); no unencrypted listener | `MQTTClient.makeTLSOptions`, `simulator/setup.sh` |
+| **Certificate pinning:** the app trusts only certificates from the CA `setup.sh` created, issued for `hfc-broker`; any other certificate, even a publicly trusted one, is rejected | `MQTTClient.evaluate(_:anchoredTo:serverName:)` |
+| **Authentication:** no anonymous access; separate accounts for the app and the devices | `simulator/runtime/passwd` (generated) |
+| **Least privilege (ACL):** the app may only *write* `…/set` and *read* the rest; devices the opposite, so the app cannot fake a device's state | `simulator/runtime/acl` (generated) |
+| **Password in the Keychain** (`AfterFirstUnlockThisDeviceOnly`), never in UserDefaults or the code | `KeychainStore`, `BrokerSettings` |
+| **Input validation:** topics must match `hfc/kitchen/<id>/<channel>` with a strict id format; payloads over 4 KB, unknown device kinds and malformed JSON are ignored; at most 20 devices | `KitchenTopics.parse`, `SmartHomeService` |
+| **Safety:** the oven needs a confirming second gesture or tap to switch on | `KitchenControlViewModel`, `SmartKitchenView` |
+| **Privacy:** video stays on the phone; only small JSON commands go to the hub on the local network. iOS asks for Local Network permission | `Config/Info.plist`, `INFOPLIST_KEY_NSLocalNetworkUsageDescription` |
+
+### Reliability
+
+- **Delivery:** QoS 1 commands are resent every 5 s (up to 3 times) until acknowledged;
+  commands given while offline are queued (up to 50) and sent after reconnecting.
+- **Reconnect:** exponential back-off 1, 2, 4, 8, 16, 30 s with ±20 % jitter. Wrong
+  credentials stop the retries and say why ("Not authorised").
+- **Dead connections:** detected by keep-alive within ~45 s; a CONNACK must arrive within 10 s.
+- **Confirmed state only:** the UI shows what the device reports, not what was requested;
+  unconfirmed commands time out after 2.5 s with a message.
+- **Offline devices:** Last Will marks them offline, and their controls are disabled.
+- **Background:** the connection closes cleanly when the app goes to the background and
+  reconnects when it returns.
+
+### Measuring it
+
+In evaluation mode the export also writes `HandsFreeChef-eval-<date>-commands.csv`
+(`sent_at, device, command, source, outcome, broker_ack_ms, round_trip_ms`), and the summary
+gains `device_commands`, `device_commands_by_gesture`, `device_command_success_rate`,
+`broker_ack_mean_ms` and `device_round_trip_mean/median/p95_ms`. The Kitchen tab also shows the
+last commands with their round-trip time.
+
+### Where it lives in the code
+
+| File | Responsibility |
+|---|---|
+| `SmartHome/MQTTPacket.swift` | MQTT 3.1.1 encoder/decoder and stream framing (pure, byte-level tests) |
+| `SmartHome/MQTTClient.swift` | Connection on Network framework: TLS + pinning, keep-alive, QoS 1 retries, reconnect |
+| `SmartHome/SmartDevice.swift` | Topic scheme, device config/state/command models |
+| `SmartHome/SmartHomeService.swift` | Device discovery, state, commands and their confirmation, Bonjour discovery |
+| `SmartHome/KitchenControlViewModel.swift` | Gesture → device actions, oven confirmation, pinch level |
+| `SmartHome/KitchenContextRules.swift` | Dark-room and oven-step rules |
+| `Gestures/LevelControlTracker.swift` | Pinch-and-move continuous gesture |
+| `Camera/MotionMonitor.swift` | Phone-moving detection (Core Motion) |
+| `SmartHome/KeychainStore.swift`, `BrokerSettings.swift` | Credentials and hub settings |
+| `simulator/` | `setup.sh`, `run.sh`, `simulator.py` (devices + dashboard), `dashboard.html` |
+
+### Testing the IoT part
+
+Unit tests (always run): MQTT byte layouts and framing, the topic parser, the device service with
+a fake connection (discovery, confirmation, timeouts, offline devices), kitchen gestures, pinch,
+context rules, motion detection, command CSV.
+
+End-to-end tests against the live simulator (TLS round trip, wrong password, certificate
+pinning) are skipped unless you pass the app password:
+
+```sh
+./simulator/run.sh        # in another terminal
+TEST_RUNNER_HFC_MQTT_PASSWORD=$(python3 -c 'import json; print(json.load(open("simulator/runtime/credentials.json"))["app_password"])') \
+  xcodebuild test -project recipe-gesture.xcodeproj -scheme recipe-gesture \
+  -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:recipe-gestureTests/MQTTIntegrationTests
+```
+
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "Looking for the hub on this Wi-Fi…" never ends | Is `run.sh` running? Same Wi-Fi? Settings → Privacy & Security → Local Network → HandsFree Chef on. Or enter the Mac's address manually. |
+| "Connection refused" | The broker isn't running, or macOS Firewall blocks `mosquitto`: allow it in System Settings → Network → Firewall. |
+| "Secure connection failed" | The app has an old or no pinned certificate: run `setup.sh` again and rebuild the app. |
+| "Not authorised" | Wrong password: copy it again from `setup.sh`'s output or `simulator/runtime/credentials.json`. |
+| A device shows "Offline" | It was unplugged on the dashboard: press **Plug in**. |
+
 ## Tuning `GestureConfig`
 
 All thresholds live in one struct: `recipe-gesture/Gestures/GestureConfig.swift`. To tune
@@ -486,24 +707,29 @@ performed / correct / recognised / recall.
 
 ## Architecture
 
-MVVM, with one folder per concern (see `PLAN.md` for the full file list):
+MVVM, with one folder per concern:
 
 | Folder | Contents |
 |---|---|
-| `App/` | App entry point, `AppSettings` (persisted toggles), `SettingsView` |
+| `App/` | App entry point, `RootView` (Recipes and Kitchen tabs), `AppSettings` (persisted toggles), `SettingsView` |
 | `Recipes/` | `Recipe` models, `RecipeValidator`, `RecipeLoader`, `RecipeStore` (samples + saved user recipes), `RecipeDraft` + editor, list and detail screens |
 | `Cooking/` | `CookingView` + `CookingViewModel`, `StepTimer` state machine, banner, chime player |
 | `Camera/` | `CameraService` (AVCaptureSession), permission helper, preview layer, access card |
 | `Vision/` | `HandPoseDetector` (Vision → plain `HandFrame`), joint overlay |
-| `Gestures/` | `GestureConfig`, `GestureClassifier` (pure, no Vision/AVFoundation), `HandTrackingPipeline` |
+| `Gestures/` | `GestureConfig`, `GestureClassifier` (pure, no Vision/AVFoundation), `LevelControlTracker` (pinch), `HandTrackingPipeline`, `HandTrackingMonitor` |
+| `SmartHome/` | MQTT protocol and client, device model, `SmartHomeService`, kitchen screens, context rules, Keychain |
 | `Evaluation/` | `EvaluationLogger`, `EvaluationMetrics`, `CSVExporter`, overlay and export UI |
+| `Config/Info.plist` | Info.plist keys build settings can't express (the Bonjour service list) |
+| `simulator/` (outside the app) | Kitchen simulator: broker setup, simulated devices, dashboard |
 
 **Data flow and threading.** The camera delivers 640×480 frames, rotated upright, on its own
 serial queue. If Vision is still busy with the previous frame, the new frame is **dropped,
 not queued**. Otherwise it goes to a background serial Vision queue, which runs hand-pose
 detection and then the `GestureClassifier`. Results go to the UI through an `AsyncStream`
 of `HandTrackingEvent`s (`frame`, `gesture`, `frameRateChanged`, …), which `CookingView`
-consumes on the main actor. Nothing heavy runs on the main thread. When
+consumes on the main actor (or `KitchenControlView` in hands-free kitchen control). The MQTT
+client keeps its own serial queue and reports to `SmartHomeService` through another
+`AsyncStream`. Nothing heavy runs on the main thread. When
 `ProcessInfo.thermalState` is `.serious` or `.critical` the camera drops to 15 fps.
 
 ## Scripts
@@ -525,7 +751,9 @@ xcrun simctl io "iPhone 17" screenshot timer.png
 
 `HFC_OPEN_RECIPE=<id>` opens a recipe, `HFC_START_COOKING=1` enters cooking mode,
 `HFC_DEMO_ACTIONS=next,back,start,pause` runs those actions as if the gestures had been
-recognised, and `HFC_NEW_RECIPE=1` opens the recipe editor. Release builds ignore them.
+recognised, `HFC_NEW_RECIPE=1` opens the recipe editor, `HFC_TAB=kitchen` opens the Kitchen tab,
+`HFC_HANDS_FREE=1` opens hands-free kitchen control, and `HFC_BROKER_HOST=127.0.0.1` with
+`HFC_BROKER_PASSWORD=…` connects to the simulator without typing. Release builds ignore them.
 
 ## Known limitations
 
@@ -534,3 +762,9 @@ recognised, and `HFC_NEW_RECIPE=1` opens the recipe editor. Release builds ignor
   for this reason.
 - Recognition gets worse in very dim light or when the hand fills less than about a tenth
   of the frame.
+- Smart-kitchen devices are simulated; no real hardware was available. The app speaks plain
+  MQTT 3.1.1, so a real device or bridge that uses the same topics would work, but none was tested.
+- The hub connection is closed while the app is in the background, so devices can't be
+  controlled from the lock screen.
+- The simulator's certificates are valid for 365 days; run `./simulator/setup.sh --force` and
+  rebuild the app after that.
