@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import queue
 import socket
 import ssl
 import threading
@@ -26,6 +27,7 @@ from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import paho.mqtt.client as mqtt
 
@@ -64,8 +66,9 @@ class MessageLog:
 
     def add(self, direction: str, topic: str, payload: str) -> None:
         with self._lock:
+            now = time.time()
             self._entries.appendleft({
-                "time": time.strftime("%H:%M:%S") + f".{int(time.time() * 1000) % 1000:03d}",
+                "time": time.strftime("%H:%M:%S", time.localtime(now)) + f".{int(now * 1000) % 1000:03d}",
                 "direction": direction,
                 "topic": topic,
                 "payload": payload,
@@ -103,6 +106,10 @@ class Device:
 
     def __post_init__(self) -> None:
         self.level = self.spec.initial_level
+        # Commands are applied one at a time, in arrival order, by a worker thread, as a
+        # real device's firmware would. (Separate timers could reorder them.)
+        self._commands: queue.Queue = queue.Queue()
+        threading.Thread(target=self._run_commands, name=f"{self.spec.id}-commands", daemon=True).start()
 
     # --- Topics ------------------------------------------------------------------------------
 
@@ -171,28 +178,35 @@ class Device:
             return
         if not isinstance(command, dict):
             return
-        rid = command.get("rid") if isinstance(command.get("rid"), str) else None
+        rid = command.get("rid")[:16] if isinstance(command.get("rid"), str) else None
         on = command.get("on")
         level = command.get("level")
         alert = command.get("alert")
-        if alert == "flash":
-            # Blink for 3 s (shown on the dashboard), keep the state; confirm straight away.
-            with self.lock:
-                self.flash_until = time.time() + 3
-            self.publish_state(rid=rid[:16] if rid else None)
-            return
         if on is not None and not isinstance(on, bool):
             return
         if level is not None and (not isinstance(level, int) or isinstance(level, bool)):
             return
+        if alert is not None and alert != "flash":
+            return
+        self._commands.put((on, level, alert, rid))
 
-        def apply() -> None:
-            self.apply(on=on, level=level)
-            self.publish_state(rid=rid[:16] if rid else None)
-
-        # A real device takes a moment to switch.
-        delay = self.settings.delay_ms / 1000
-        threading.Timer(delay, apply).start() if delay > 0 else apply()
+    def _run_commands(self) -> None:
+        while True:
+            on, level, alert, rid = self._commands.get()
+            # A real device takes a moment to switch.
+            if self.settings.delay_ms > 0:
+                time.sleep(self.settings.delay_ms / 1000)
+            with self.lock:
+                powered = self.plugged_in
+            if not powered:
+                continue  # unplugged while the command was waiting: nothing happens
+            if alert == "flash":
+                # Blink for 4 s (shown on the dashboard) and keep the state.
+                with self.lock:
+                    self.flash_until = time.time() + 4
+            else:
+                self.apply(on=on, level=level)
+            self.publish_state(rid=rid)
 
     def apply(self, on: bool | None = None, level: int | None = None) -> None:
         with self.lock:
@@ -210,18 +224,26 @@ class Device:
 
     # --- "Physical" actions from the dashboard --------------------------------------------------
 
-    def toggle(self) -> None:
-        self.apply(on=not self.on)
+    def toggle(self) -> bool:
+        """Flip the device's own switch. Returns False when it has no power (unplugged)."""
+        with self.lock:
+            if not self.plugged_in:
+                return False
+            self.apply(on=not self.on)
         self.publish_state()
+        return True
 
     def unplug(self) -> None:
-        """Pull the plug: drop the TCP connection without saying goodbye, so the broker
-        publishes the device's Last Will ("offline")."""
+        """Pull the plug: the device loses power (switches off) and drops its TCP connection
+        without saying goodbye, so the broker publishes its Last Will ("offline")."""
         with self.lock:
             if not self.plugged_in or self.client is None:
                 return
             self.plugged_in = False
             self.connected = False
+            self.on = False
+            self.boil_ends_at = None
+            self.flash_until = None
             client = self.client
             self.client = None
         client.loop_stop()
@@ -274,9 +296,10 @@ def make_handler(devices: dict[str, Device], log: MessageLog, info: dict):
             self.wfile.write(body)
 
         def do_GET(self) -> None:
-            if self.path == "/":
+            path = urlsplit(self.path).path  # ignore ?query and #fragment
+            if path in ("/", "/index.html"):
                 self._send(HTTPStatus.OK, page, "text/html; charset=utf-8")
-            elif self.path == "/api/state":
+            elif path == "/api/state":
                 body = json.dumps({
                     "info": info,
                     "devices": [device.snapshot() for device in devices.values()],
@@ -287,13 +310,15 @@ def make_handler(devices: dict[str, Device], log: MessageLog, info: dict):
                 self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
         def do_POST(self) -> None:
-            parts = self.path.strip("/").split("/")
+            parts = urlsplit(self.path).path.strip("/").split("/")
             if len(parts) == 4 and parts[:2] == ["api", "device"] and parts[2] in devices:
                 device = devices[parts[2]]
                 action = {"toggle": device.toggle, "unplug": device.unplug, "plug": device.plug_in}.get(parts[3])
                 if action:
-                    action()
-                    self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
+                    if action() is False:
+                        self._send(HTTPStatus.CONFLICT, b"the device has no power", "text/plain")
+                    else:
+                        self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
                     return
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 

@@ -465,7 +465,9 @@ No confirmation within 2.5 s → "Kitchen light didn't respond".
 Each device is its own MQTT client with its own Last Will, like separate hardware. The
 dashboard at **http://localhost:8080** shows them live with the last 60 MQTT messages, and lets
 you act "physically": **Switch** flips a device's own switch (the app updates within a moment),
-**Unplug** cuts its connection without warning (the broker announces it offline).
+**Unplug** is a power cut: the device switches off and drops its connection without warning,
+so the broker announces it offline (its Last Will). An unplugged device can't be switched until
+you press **Plug in**.
 
 ### Setting it up
 

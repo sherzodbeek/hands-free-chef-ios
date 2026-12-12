@@ -10,134 +10,344 @@
     --accent: #E8681A; --on: #F6C343; --ok: #2E8B57; --off: #B42318; --code: #F3EBE1;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #1F1A17; --card: #2A2420; --line: #3D3530; --text: #FBF7F2; --muted: #CFC4B8; --code: #332B26; }
+    :root { --bg: #1F1A17; --card: #2A2420; --line: #3D3530; --text: #FBF7F2; --muted: #CFC4B8; --code: #332B26; --ok: #4CC38A; --off: #FF6B5B; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
   h1 { font-size: 28px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 24px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
-  .card { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 10px; transition: box-shadow .3s, border-color .3s; }
+  .sub { color: var(--muted); margin: 0 0 8px; }
+  .error { color: var(--off); font-weight: 600; margin: 0 0 16px; min-height: 1.4em; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; transition: opacity .3s; }
+  body.stale .grid, body.stale .log { opacity: .45; }
+
+  .card { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 18px;
+          display: flex; flex-direction: column; gap: 10px; transition: box-shadow .4s, border-color .3s; }
   .card.on { border-color: var(--accent); }
-  .card.light.on { box-shadow: 0 0 calc(var(--glow) * 40px) rgba(246, 195, 67, .9); }
-  .icon { font-size: 40px; line-height: 1; }
-  .card.flashing { animation: flash 0.8s steps(2, jump-none) infinite; }
-  @keyframes flash { from { background: var(--on); } to { background: var(--card); } }
-  @media (prefers-reduced-motion: reduce) { .card.flashing { animation: none; background: var(--on); } }
-  .fan.on .icon { display: inline-block; animation: spin calc(2s / max(var(--speed), .1)) linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .fan.on .icon { animation: none; } }
+  .card.light.on { box-shadow: 0 0 calc(var(--glow, 1) * 40px) rgba(246, 195, 67, .85); }
+  /* Timer-done blink: about 1.25 times a second, via the outline so text stays readable. */
+  .card.flashing { animation: flash .8s linear infinite; }
+  @keyframes flash {
+    0%, 49% { box-shadow: 0 0 0 5px var(--on), 0 0 36px var(--on); border-color: var(--on); }
+    50%, 100% { box-shadow: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card.flashing { animation: none; box-shadow: 0 0 0 4px var(--on); border-color: var(--on); }
+  }
+
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  .icon { width: 48px; height: 48px; color: var(--muted); transition: color .3s; }
+  .icon svg { width: 48px; height: 48px; display: block; overflow: visible; transform-origin: 50% 50%; }
+  .card.on .icon { color: var(--accent); }
+  .icon .stroke { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  .icon .fill { fill: currentColor; }
+  .light .glass { fill: transparent; transition: fill .3s, fill-opacity .3s; }
+  .light.on .glass { fill: var(--on); fill-opacity: calc(.25 + var(--glow, 1) * .75); }
+  .light.on .icon { color: #B8860B; }
+  .kettle .steam { opacity: 0; transition: opacity .3s; }
+  .kettle.on .steam { opacity: 1; }
+  .blinds .shade { fill: currentColor; fill-opacity: .35; transition: height .4s; }
+
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--off); flex: none; }
+  .dot.online { background: var(--ok); }
   .name { font-weight: 700; font-size: 18px; }
-  .state { font-size: 15px; color: var(--muted); }
+  .state { font-size: 15px; color: var(--muted); min-height: 1.4em; }
   .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-  .bar > div { height: 100%; background: var(--accent); transition: width .3s; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .4s, opacity .3s; }
+  .card:not(.on) .bar > div { opacity: .35; }
+  .blinds .bar > div { opacity: 1; }
+
   .buttons { display: flex; gap: 8px; margin-top: auto; }
-  button { flex: 1; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 10px; padding: 8px 6px; font: inherit; font-size: 14px; cursor: pointer; }
-  button:hover { border-color: var(--accent); }
+  button { flex: 1; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 10px;
+           padding: 8px 6px; font: inherit; font-size: 14px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+
   h2 { font-size: 20px; margin: 32px 0 10px; }
   .log { background: var(--card); border: 2px solid var(--line); border-radius: 14px; overflow: auto; max-height: 420px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { position: sticky; top: 0; background: var(--card); }
-  td code { background: var(--code); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
+  td code { background: var(--code); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
+  td.topic code { white-space: nowrap; }
   .dir-app { color: var(--accent); font-weight: 600; white-space: nowrap; }
   .dir-dev { color: var(--ok); font-weight: 600; white-space: nowrap; }
-  .error { color: var(--off); font-weight: 600; }
+  .empty td { color: var(--muted); text-align: center; padding: 16px; }
 </style>
 </head>
 <body>
 <main>
   <h1>🍳 HandsFree Chef · Kitchen Simulator</h1>
   <p class="sub" id="info">Connecting…</p>
+  <p class="error" id="error" role="status" aria-live="polite"></p>
   <div class="grid" id="devices"></div>
   <h2>MQTT messages</h2>
   <div class="log">
     <table>
       <thead><tr><th>Time</th><th>From</th><th>Topic</th><th>Payload</th></tr></thead>
-      <tbody id="log"></tbody>
+      <tbody id="log"><tr class="empty"><td colspan="4">No messages yet</td></tr></tbody>
     </table>
   </div>
 </main>
 <script>
-  const ICONS = { light: "💡", fan: "🌀", plug: "🔌", kettle: "🫖", blinds: "🪟" };
+  "use strict";
+
+  const POLL_MS = 500;
+  const MAX_LOG_ROWS = 60;
+  const LEVEL_NAMES = { light: "brightness", fan: "speed", blinds: "open" };
+
+  // Line icons drawn with currentColor; each is a square 48×48 box so it rotates around its centre.
+  const ICONS = {
+    light: `<svg viewBox="0 0 48 48" aria-hidden="true">
+      <path class="glass stroke" d="M24 5a13 13 0 0 0-8 23.3c1.6 1.3 2.5 3 2.5 4.7h11c0-1.7.9-3.4 2.5-4.7A13 13 0 0 0 24 5z"/>
+      <path class="stroke" d="M18.5 38h11M20 43h8"/></svg>`,
+    fan: `<svg viewBox="0 0 48 48" aria-hidden="true">
+      <circle class="stroke" cx="24" cy="24" r="21" stroke-opacity=".35"/>
+      <g class="fill">
+        <path d="M24 24c-3.5-5-4.5-13 .5-16 5-3 8.5 3 5.5 8.5-1.3 2.4-3.4 5-6 7.5z"/>
+        <path d="M24 24c-3.5-5-4.5-13 .5-16 5-3 8.5 3 5.5 8.5-1.3 2.4-3.4 5-6 7.5z" transform="rotate(120 24 24)"/>
+        <path d="M24 24c-3.5-5-4.5-13 .5-16 5-3 8.5 3 5.5 8.5-1.3 2.4-3.4 5-6 7.5z" transform="rotate(240 24 24)"/>
+        <circle cx="24" cy="24" r="3.5"/>
+      </g></svg>`,
+    plug: `<svg viewBox="0 0 48 48" aria-hidden="true">
+      <rect class="stroke" x="7" y="7" width="34" height="34" rx="8"/>
+      <path class="stroke" d="M19 18v8M29 18v8"/>
+      <path class="stroke" d="M21 33h6"/></svg>`,
+    kettle: `<svg viewBox="0 0 48 48" aria-hidden="true">
+      <path class="stroke" d="M13 20h20l2 17a4 4 0 0 1-4 4.5H15a4 4 0 0 1-4-4.5z"/>
+      <path class="stroke" d="M33 23h3a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4h-1.5"/>
+      <path class="stroke" d="M13 24 7 19"/>
+      <path class="stroke" d="M18 20v-3h10v3"/>
+      <path class="stroke steam" d="M19 12c-1.5-2 1.5-3 0-5M24 12c-1.5-2 1.5-3 0-5M29 12c-1.5-2 1.5-3 0-5"/></svg>`,
+    blinds: `<svg viewBox="0 0 48 48" aria-hidden="true">
+      <rect class="shade" x="8" y="6" width="32" height="36"/>
+      <rect class="stroke" x="8" y="6" width="32" height="36" rx="2"/>
+      <path class="stroke" d="M24 6v36M8 24h32" stroke-opacity=".5"/></svg>`,
+  };
+
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const cards = new Map(); // device id → card elements
+  let lastLogKey = null;
+
+  // ---------- Small DOM helpers ----------
 
   function el(tag, attrs = {}, ...children) {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs)) {
       if (key === "class") node.className = value;
-      else if (key === "style") node.setAttribute("style", value);
-      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
       else node.setAttribute(key, value);
     }
-    for (const child of children) node.append(child);
+    node.append(...children);
     return node;
   }
 
+  function setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+
+  let errorTimer = null;
+
+  /// Shows a message under the title. Action errors clear themselves after 4 s.
+  function setError(message, { sticky = false } = {}) {
+    clearTimeout(errorTimer);
+    setText(document.getElementById("error"), message ?? "");
+    if (message && !sticky) errorTimer = setTimeout(() => setError(""), 4000);
+  }
+
+  // ---------- Device cards ----------
+
+  function levelOf(d) {
+    if (d.level !== null && d.level !== undefined) return d.level;
+    return d.on ? 100 : 0;
+  }
+
   function describe(d) {
-    if (!d.pluggedIn) return "Unplugged";
+    if (!d.pluggedIn) return "Unplugged (no power)";
     if (!d.connected) return "Connecting…";
+    if (d.flashing) return "Flashing: timer done!";
     if (d.kind === "blinds") return d.level > 0 ? `${d.level}% open` : "Closed";
-    if (d.flashing) return "Flashing (timer done!)";
-    if (d.kind === "kettle" && d.on) return `Boiling… ${d.boilSecondsLeft ?? ""}s`;
-    if (d.level !== null && d.on) return `On · ${d.level}%`;
+    if (d.kind === "kettle" && d.on) return d.boilSecondsLeft !== null ? `Boiling… ${d.boilSecondsLeft} s` : "Boiling…";
+    if (d.level !== null) return d.on ? `On · ${d.level}%` : `Off · ${LEVEL_NAMES[d.kind] ?? "level"} ${d.level}%`;
     return d.on ? "On" : "Off";
   }
 
-  async function act(id, action) {
-    await fetch(`/api/device/${id}/${action}`, { method: "POST" });
-    refresh();
+  function createCard(d) {
+    const icon = el("div", { class: "icon" });
+    icon.innerHTML = ICONS[d.kind] ?? ICONS.plug; // static markup from this file only
+    const dot = el("span", { class: "dot", role: "img" });
+    const name = el("div", { class: "name" }, d.name);
+    const state = el("div", { class: "state" });
+    const fill = el("div");
+    const hasBar = d.level !== null;
+    const bar = el("div", { class: "bar", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-label": `${d.name} ${LEVEL_NAMES[d.kind] ?? "level"}` }, fill);
+    const switchButton = el("button", { type: "button", title: "Flip the device's own switch" }, "Switch");
+    const plugButton = el("button", { type: "button" });
+    switchButton.addEventListener("click", () => act(d.id, "toggle", switchButton));
+    plugButton.addEventListener("click", () => act(d.id, card.pluggedIn ? "unplug" : "plug", plugButton));
+
+    const root = el("div", { class: `card ${d.kind}`, role: "group", "aria-label": d.name },
+      el("div", { class: "top" }, icon, dot), name, state, ...(hasBar ? [bar] : []),
+      el("div", { class: "buttons" }, switchButton, plugButton));
+
+    const card = { root, icon, dot, state, bar, fill, switchButton, plugButton, pluggedIn: d.pluggedIn, spin: null };
+    if (d.kind === "fan") {
+      // Web Animations: change speed with playbackRate, so the blades never jump back.
+      card.spin = icon.querySelector("svg").animate(
+        [{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
+        { duration: 1000, iterations: Infinity });
+      card.spin.pause();
+    }
+    return card;
   }
 
-  function render(data) {
-    const info = data.info;
-    const ip = info.macAddresses.length ? ` · this Mac: ${info.macAddresses.join(", ")}` : "";
-    document.getElementById("info").textContent = `Broker ${info.broker} (TLS)${ip} · app user ${info.appUser}`;
+  function updateCard(card, d) {
+    const online = d.pluggedIn && d.connected;
+    const level = levelOf(d);
+    const isOn = d.on && online;
 
+    card.root.classList.toggle("on", isOn);
+    card.root.classList.toggle("flashing", Boolean(d.flashing) && online);
+    card.root.style.setProperty("--glow", String(level / 100));
+
+    card.dot.classList.toggle("online", online);
+    card.dot.setAttribute("aria-label", online ? "online" : "offline");
+    setText(card.state, describe(d));
+
+    const width = `${d.kind === "blinds" ? d.level : level}%`;
+    if (card.fill.style.width !== width) card.fill.style.width = width;
+    card.bar.setAttribute("aria-valuenow", String(level));
+
+    if (d.kind === "blinds") {
+      const shade = card.icon.querySelector(".shade");
+      shade.setAttribute("height", String(36 * (100 - d.level) / 100));
+    }
+
+    if (card.spin) {
+      if (isOn && !reducedMotion.matches) {
+        // 0.25 turns/s at 0 %, 2 turns/s at 100 %.
+        const rate = 0.25 + 1.75 * (level / 100);
+        if (Math.abs(card.spin.playbackRate - rate) > 0.001) card.spin.updatePlaybackRate(rate);
+        if (card.spin.playState !== "running") card.spin.play();
+      } else if (card.spin.playState === "running") {
+        card.spin.pause();
+      }
+    }
+
+    card.pluggedIn = d.pluggedIn;
+    if (!card.switchButton.dataset.busy) card.switchButton.disabled = !d.pluggedIn;
+    card.switchButton.title = d.pluggedIn ? "Flip the device's own switch" : "No power: plug it in first";
+    card.switchButton.setAttribute("aria-label", `Switch ${d.name}`);
+    setText(card.plugButton, d.pluggedIn ? "Unplug" : "Plug in");
+    card.plugButton.title = d.pluggedIn
+      ? "Pull the plug: the device loses power and the broker announces it offline (Last Will)"
+      : "Restore power: the device reconnects and announces itself";
+    card.plugButton.setAttribute("aria-label", `${d.pluggedIn ? "Unplug" : "Plug in"} ${d.name}`);
+  }
+
+  function renderDevices(devices) {
     const grid = document.getElementById("devices");
-    grid.replaceChildren(...data.devices.map(d => {
-      const level = d.level ?? (d.on ? 100 : 0);
-      const online = d.pluggedIn && d.connected;
-      return el("div", {
-          class: `card ${d.kind}${d.on && online ? " on" : ""}${d.flashing ? " flashing" : ""}`,
-          style: `--glow:${level / 100};--speed:${level / 100}`
-        },
-        el("div", { class: "icon" }, ICONS[d.kind] ?? "❔"),
-        el("div", { class: "name" }, d.name),
-        el("div", { class: "state" },
-          el("span", { class: "dot", style: `background:${online ? "var(--ok)" : "var(--off)"}` }),
-          describe(d)),
-        el("div", { class: "bar" }, el("div", { style: `width:${d.on || d.kind === "blinds" ? level : 0}%` })),
-        el("div", { class: "buttons" },
-          el("button", { onclick: () => act(d.id, "toggle"), title: "Flip the device's own switch" }, "Switch"),
-          d.pluggedIn
-            ? el("button", { onclick: () => act(d.id, "unplug"), title: "Pull the plug: the broker announces it offline (Last Will)" }, "Unplug")
-            : el("button", { onclick: () => act(d.id, "plug") }, "Plug in"))
-      );
-    }));
+    for (const d of devices) {
+      let card = cards.get(d.id);
+      if (!card) {
+        card = createCard(d);
+        cards.set(d.id, card);
+        grid.append(card.root);
+      }
+      updateCard(card, d);
+    }
+  }
 
-    const log = document.getElementById("log");
-    log.replaceChildren(...data.log.map(entry => el("tr", {},
+  // ---------- Message log: prepend only new rows, so a selection survives refreshes ----------
+
+  function logKey(entry) {
+    return `${entry.time}|${entry.direction}|${entry.topic}|${entry.payload}`;
+  }
+
+  function logRow(entry) {
+    return el("tr", {},
       el("td", {}, entry.time),
       el("td", { class: entry.direction.startsWith("app") ? "dir-app" : "dir-dev" }, entry.direction),
-      el("td", {}, el("code", {}, entry.topic)),
-      el("td", {}, el("code", {}, entry.payload)))));
+      el("td", { class: "topic" }, el("code", {}, entry.topic)),
+      el("td", {}, el("code", {}, entry.payload)));
+  }
+
+  function renderLog(entries) {
+    const body = document.getElementById("log");
+    if (entries.length === 0) {
+      lastLogKey = null;
+      return;
+    }
+    const newestKey = logKey(entries[0]);
+    if (newestKey === lastLogKey) return;
+
+    const known = lastLogKey === null ? -1 : entries.findIndex(entry => logKey(entry) === lastLogKey);
+    if (known < 0) {
+      body.replaceChildren(...entries.map(logRow));
+    } else {
+      body.prepend(...entries.slice(0, known).map(logRow));
+      while (body.rows.length > MAX_LOG_ROWS) body.deleteRow(-1);
+    }
+    lastLogKey = newestKey;
+  }
+
+  // ---------- Polling and actions ----------
+
+  function renderInfo(info) {
+    const ip = info.macAddresses.length ? ` · this Mac: ${info.macAddresses.join(", ")}` : "";
+    setText(document.getElementById("info"), `Broker ${info.broker} (TLS)${ip} · app user ${info.appUser}`);
   }
 
   async function refresh() {
     try {
       const response = await fetch("/api/state", { cache: "no-store" });
-      render(await response.json());
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      document.body.classList.remove("stale");
+      renderInfo(data.info);
+      renderDevices(data.devices);
+      renderLog(data.log);
+      if (document.getElementById("error").dataset.kind === "offline") {
+        setError("");
+        document.getElementById("error").dataset.kind = "";
+      }
     } catch {
-      const info = document.getElementById("info");
-      info.textContent = "Simulator not running. Start it with ./simulator/run.sh";
-      info.className = "sub error";
+      document.body.classList.add("stale");
+      setError("Simulator not running. Start it with ./simulator/run.sh — this page reconnects by itself.", { sticky: true });
+      document.getElementById("error").dataset.kind = "offline";
+      for (const card of cards.values()) card.spin?.pause();
     }
   }
 
-  refresh();
-  setInterval(refresh, 500);
+  async function act(id, action, button) {
+    if (button.dataset.busy) return; // ignore double clicks while the request runs
+    button.dataset.busy = "1";
+    button.disabled = true;
+    try {
+      const response = await fetch(`/api/device/${encodeURIComponent(id)}/${action}`, { method: "POST" });
+      if (response.status === 409) setError("That device has no power. Plug it in first.");
+      else if (!response.ok) setError(`The simulator refused that (HTTP ${response.status}).`);
+      else setError("");
+    } catch {
+      setError("Could not reach the simulator.");
+    } finally {
+      delete button.dataset.busy;
+      button.disabled = false;
+      await refresh();
+    }
+  }
+
+  async function poll() {
+    await refresh();
+    setTimeout(poll, POLL_MS); // after the previous request finished, so requests never pile up
+  }
+
+  reducedMotion.addEventListener("change", () => {
+    for (const card of cards.values()) card.spin?.pause();
+    refresh();
+  });
+
+  poll();
 </script>
 </body>
 </html>
