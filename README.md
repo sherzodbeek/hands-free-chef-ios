@@ -552,22 +552,30 @@ pixels themselves.
 
 ### Reliability
 
-- **Delivery:** QoS 1 commands are resent every 5 s (up to 3 times) until acknowledged;
-  commands given while offline are queued (up to 50) and sent after reconnecting.
+- **Delivery:** QoS 1 commands are resent (up to 3 times, about every 0.8 s) until the broker
+  acknowledges them.
+- **No late commands:** every command lives for at most 2.5 s, the same time after which the
+  app reports "didn't respond". An older command is never retried, queued or resent after a
+  reconnect, so an oven can't switch on half a minute after you were told it failed.
 - **Reconnect:** exponential back-off 1, 2, 4, 8, 16, 30 s with ±20 % jitter. Wrong
   credentials stop the retries and say why ("Not authorised").
 - **Dead connections:** detected by keep-alive within ~45 s; a CONNACK must arrive within 10 s.
 - **Confirmed state only:** the UI shows what the device reports, not what was requested;
   unconfirmed commands time out after 2.5 s with a message.
-- **Offline devices:** Last Will marks them offline, and their controls are disabled.
+- **Offline devices:** Last Will marks them offline, and their controls are disabled. If the
+  phone itself loses the hub (e.g. Wi-Fi drops), every device is shown offline at once and
+  waiting commands are reported as failed, until the hub is back.
 - **Background:** the connection closes cleanly when the app goes to the background and
-  reconnects when it returns.
+  reconnects when it returns (not on every brief interruption such as Control Center or a
+  permission prompt, which would cut a connection attempt short).
 
 ### Measuring it
 
 In evaluation mode the export also writes `HandsFreeChef-eval-<date>-commands.csv`
 (`sent_at, device, command, source, outcome, broker_ack_ms, round_trip_ms`), and the summary
-gains `device_commands`, `device_commands_by_gesture`, `device_command_success_rate`,
+gains `device_commands`, `device_commands_by_gesture`, `device_commands_superseded` (level
+updates replaced by newer ones while pinching; not counted as failures),
+`device_command_success_rate`,
 `broker_ack_mean_ms` and `device_round_trip_mean/median/p95_ms`. The Kitchen tab also shows the
 last commands with their round-trip time.
 

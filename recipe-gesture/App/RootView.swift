@@ -22,7 +22,15 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
-                if !smartHome.isConnected { smartHome.connect(settings: brokerSettings) }
+                // Only (re)start when idle. Becoming active also happens when Control Center or a
+                // system prompt (e.g. Local Network permission) closes; restarting then would cut
+                // a connection attempt short. A failed login waits for new settings.
+                switch smartHome.status {
+                case .notConfigured, .disconnected:
+                    smartHome.connect(settings: brokerSettings)
+                default:
+                    break
+                }
             case .background:
                 // iOS suspends the app soon after; close the connection cleanly instead.
                 smartHome.disconnect()

@@ -7,6 +7,8 @@ struct BrokerSettingsView: View {
     @State private var password = ""
     @State private var errorMessage: String?
     @State private var savedPassword = false
+    /// Connection settings when the screen opened, to reconnect on leaving if they changed.
+    @State private var settingsOnAppear: [String] = []
     @FocusState private var focusedField: Field?
 
     private enum Field { case host, port, username, password }
@@ -61,6 +63,11 @@ struct BrokerSettingsView: View {
             }
         }
         .navigationTitle("Kitchen Hub")
+        .onAppear { settingsOnAppear = connectionSnapshot }
+        .onDisappear {
+            // Changing the address, port, TLS or username takes effect without an extra tap.
+            if connectionSnapshot != settingsOnAppear, broker.isConfigured { connect() }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.success, trigger: savedPassword)
         .alert("Couldn’t save", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
@@ -78,6 +85,10 @@ struct BrokerSettingsView: View {
             return "Certificate pinning is on: the app trusts only the hub whose certificate was created by simulator/setup.sh."
         }
         return "No pinned certificate in this build, so the system’s trusted authorities are used. Run simulator/setup.sh and rebuild to pin the simulator’s certificate."
+    }
+
+    private var connectionSnapshot: [String] {
+        [String(broker.autoDiscover), broker.host, String(broker.port), String(broker.useTLS), broker.username]
     }
 
     private func savePassword() {
@@ -118,6 +129,7 @@ struct KitchenStatusRow: View {
     private var title: String {
         switch status {
         case .notConfigured: return "Not set up"
+        case .disconnected: return "Disconnected"
         case .searching: return "Looking for the hub on this Wi-Fi…"
         case .connecting(let attempt): return attempt > 1 ? "Reconnecting (try \(attempt))…" : "Connecting…"
         case .connected(let secure): return secure ? "Connected · encrypted" : "Connected · not encrypted"
@@ -140,6 +152,7 @@ struct KitchenStatusRow: View {
         case .connected(let secure): return secure ? "lock.fill" : "lock.open.fill"
         case .failed: return "exclamationmark.triangle.fill"
         case .notConfigured: return "gearshape"
+        case .disconnected: return "pause.circle"
         default: return "antenna.radiowaves.left.and.right"
         }
     }

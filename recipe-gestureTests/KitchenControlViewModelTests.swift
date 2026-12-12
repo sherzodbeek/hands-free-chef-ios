@@ -119,4 +119,29 @@ final class KitchenControlViewModelTests: XCTestCase {
         XCTAssertEqual(model.banner?.text, "Kitchen light is offline.")
         XCTAssertEqual(model.banner?.isPositive, false)
     }
+
+    func testSameLevelIsStillSentToAnotherDevice() throws {
+        func pinch(_ index: Int, y: Double) -> HandTrackingEvent {
+            var joints = SyntheticHand.frame(at: Double(index) / 30, centerY: y).joints
+            joints[.indexTip] = JointPoint(x: 0.4, y: y + 0.05, confidence: 0.9)
+            joints[.thumbTip] = JointPoint(x: 0.42, y: y + 0.05, confidence: 0.9)
+            return .frame(FrameSample(hand: HandFrame(timestamp: Double(index) / 30, joints: joints), timestamp: Double(index) / 30, latencyMs: 10, droppedFrames: 0))
+        }
+        let released = HandTrackingEvent.frame(FrameSample(hand: nil, timestamp: 1, latencyMs: 10, droppedFrames: 0))
+
+        // Light: 40 → 60.
+        for index in 0..<4 { model.handle(pinch(index, y: 0.40)) }
+        model.handle(pinch(4, y: 0.47))
+        model.handle(released)
+        XCTAssertEqual(try lastCommand().topic, "hfc/kitchen/light/set")
+
+        // Fan (also at 40) → 60: the same value must still be sent, to the fan.
+        model.select("fan")
+        now += 1
+        for index in 10..<14 { model.handle(pinch(index, y: 0.40)) }
+        model.handle(pinch(14, y: 0.47))
+        model.handle(released)
+        XCTAssertEqual(try lastCommand().topic, "hfc/kitchen/fan/set")
+        XCTAssertEqual(try lastCommand().command.level, 60)
+    }
 }

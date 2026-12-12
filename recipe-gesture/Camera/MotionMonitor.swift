@@ -37,10 +37,13 @@ nonisolated struct MotionStillnessDetector {
 final class MotionMonitor {
     private(set) var isMoving = false
 
-    @ObservationIgnored private let manager = CMMotionManager()
+    /// Created on first start, not at init (views may create this object many times).
+    @ObservationIgnored private var manager: CMMotionManager?
     @ObservationIgnored private var detector = MotionStillnessDetector()
 
     func start() {
+        let manager = self.manager ?? CMMotionManager()
+        self.manager = manager
         guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
         manager.deviceMotionUpdateInterval = 0.1
         manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
@@ -57,7 +60,7 @@ final class MotionMonitor {
     }
 
     func stop() {
-        manager.stopDeviceMotionUpdates()
+        manager?.stopDeviceMotionUpdates()
         isMoving = false
     }
 }

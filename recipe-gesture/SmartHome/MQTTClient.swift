@@ -29,8 +29,11 @@ nonisolated enum MQTTClientEvent: Sendable, Equatable {
 /// Reliability features:
 /// - **Keep-alive:** sends PINGREQ every `keepAlive / 2` seconds and drops the connection if the
 ///   broker is silent for `keepAlive * 1.5` seconds (a dead Wi-Fi link is noticed within ~45 s).
-/// - **QoS 1 delivery:** unacknowledged publishes are resent (with the DUP flag) every 5 s, up to
-///   3 times; publishes made while offline are queued (at most 50) and sent after reconnecting.
+/// - **QoS 1 delivery:** unacknowledged publishes are resent (with the DUP flag) up to 3 times;
+///   publishes made while offline are queued (at most 50) and sent after reconnecting.
+/// - **Message lifetime:** with `messageTimeToLive` set, a publish older than that is never
+///   queued, retried or resent after a reconnect. A device command must not run long after the
+///   user was told it failed (e.g. an oven switching on half a minute late).
 /// - **Reconnect:** exponential back-off 1, 2, 4, 8, 16, 30 s with ±20 % jitter, unless the
 ///   broker refused the credentials (retrying cannot help, so it stops and reports why).
 ///
@@ -45,11 +48,16 @@ nonisolated final class MQTTClient: MQTTTransport, @unchecked Sendable {
         var tlsServerName: String
         var options: MQTTConnectOptions
         var subscriptions: [MQTTSubscription]
+        /// QoS 1 publishes older than this are dropped instead of being (re)sent; nil keeps them.
+        var messageTimeToLive: TimeInterval? = nil
     }
 
     private static let logger = Logger(subsystem: "aut.recipe-gesture", category: "MQTT")
     private static let backoffSeconds: [Double] = [1, 2, 4, 8, 16, 30]
-    private static let retryInterval: TimeInterval = 5
+    /// Without a time-to-live, resend every 5 s; with one, retry three times within it.
+    private var retryInterval: TimeInterval {
+        configuration.messageTimeToLive.map { max(0.5, $0 / 3) } ?? 5
+    }
     private static let maxAttempts = 3
     private static let maxQueued = 50
     private static let connackTimeout: TimeInterval = 10
@@ -66,7 +74,7 @@ nonisolated final class MQTTClient: MQTTTransport, @unchecked Sendable {
     private var attempt = 0
     private var nextPacketID: UInt16 = 0
     private var inflight: [UInt16: Inflight] = [:]
-    private var queued: [MQTTMessage] = []
+    private var queued: [(message: MQTTMessage, queuedAt: Date)] = []
     private var lastReceived = Date()
     private var timer: DispatchSourceTimer?
     private var lastPing = Date.distantPast
@@ -120,7 +128,7 @@ nonisolated final class MQTTClient: MQTTTransport, @unchecked Sendable {
             }
             guard isSessionOpen else {
                 if queued.count >= Self.maxQueued { queued.removeFirst() }
-                queued.append(message)
+                queued.append((message, Date()))
                 return nil
             }
             return sendQoS1(message)
@@ -206,13 +214,21 @@ nonisolated final class MQTTClient: MQTTTransport, @unchecked Sendable {
                 send(.subscribe(packetID: makePacketID(), subscriptions: configuration.subscriptions))
             }
             // Resend unacknowledged QoS 1 publishes, then anything queued while offline.
+            let now = Date()
             for (id, entry) in inflight.sorted(by: { $0.key < $1.key }) {
-                send(.publish(entry.message, packetID: id, dup: true))
-                inflight[id]?.sentAt = Date()
+                if isExpired(entry.firstSentAt, now: now) {
+                    inflight[id] = nil
+                    emit(.publishFailed(packetID: id))
+                } else {
+                    send(.publish(entry.message, packetID: id, dup: true))
+                    inflight[id]?.sentAt = now
+                }
             }
             let pending = queued
             queued.removeAll()
-            pending.forEach { _ = sendQoS1($0) }
+            for item in pending where !isExpired(item.queuedAt, now: now) {
+                _ = sendQoS1(item.message)
+            }
 
         case .publish(let message, let packetID, _):
             if message.qos == .atLeastOnce, let packetID {
@@ -322,8 +338,8 @@ nonisolated final class MQTTClient: MQTTTransport, @unchecked Sendable {
             send(.pingreq)
         }
 
-        for (id, entry) in inflight where now.timeIntervalSince(entry.sentAt) >= Self.retryInterval {
-            if entry.attempts >= Self.maxAttempts {
+        for (id, entry) in inflight where isExpired(entry.firstSentAt, now: now) || now.timeIntervalSince(entry.sentAt) >= retryInterval {
+            if entry.attempts >= Self.maxAttempts || isExpired(entry.firstSentAt, now: now) {
                 inflight[id] = nil
                 emit(.publishFailed(packetID: id))
             } else {
@@ -332,6 +348,11 @@ nonisolated final class MQTTClient: MQTTTransport, @unchecked Sendable {
                 send(.publish(entry.message, packetID: id, dup: true))
             }
         }
+    }
+
+    private func isExpired(_ since: Date, now: Date) -> Bool {
+        guard let ttl = configuration.messageTimeToLive else { return false }
+        return now.timeIntervalSince(since) > ttl
     }
 
     // MARK: - TLS

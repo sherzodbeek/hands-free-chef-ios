@@ -5,7 +5,8 @@ import SwiftUI
 /// while a hand is detected, so the cook knows the app can see them.
 struct CameraCornerView: View {
     let tracking: HandTrackingMonitor
-    let session: AVCaptureSession
+    /// nil until hand tracking has started.
+    let session: AVCaptureSession?
     let showPreview: Bool
     let showJoints: Bool
 
@@ -15,7 +16,7 @@ struct CameraCornerView: View {
         ZStack {
             switch tracking.cameraStatus {
             case .running:
-                if showPreview {
+                if showPreview, let session {
                     CameraPreviewView(session: session)
                     if showJoints {
                         HandJointOverlay(hand: tracking.latestHand)

@@ -82,9 +82,12 @@ struct SettingsView: View {
             Button("Reset session", role: .destructive) {
                 isConfirmingReset = true
             }
-            .disabled(evaluationLogger.isEmpty)
+            .disabled(evaluationLogger.isEmpty && smartHome.commands.isEmpty)
             .confirmationDialog("Delete all logged frames, gestures and ground truth?", isPresented: $isConfirmingReset, titleVisibility: .visible) {
-                Button("Reset session", role: .destructive) { evaluationLogger.reset() }
+                Button("Reset session", role: .destructive) {
+                    evaluationLogger.reset()
+                    smartHome.clearCommandHistory()
+                }
             }
         } header: {
             Text("Evaluation session")
@@ -96,6 +99,7 @@ struct SettingsView: View {
     private var hubSummary: String {
         switch smartHome.status {
         case .notConfigured: return "Not set up"
+        case .disconnected: return "Disconnected"
         case .searching: return "Searching…"
         case .connecting: return "Connecting…"
         case .connected: return "Connected"

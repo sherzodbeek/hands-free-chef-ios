@@ -171,7 +171,38 @@ final class SmartHomeServiceTests: XCTestCase {
         service.handle(.connected(secure: true))
         service.setPower(true, deviceID: "light", source: .gesture)
         service.setPower(false, deviceID: "light", source: .gesture)
-        XCTAssertEqual(service.commands.map(\.outcome), [.failed, .pending])
+        XCTAssertEqual(service.commands.map(\.outcome), [.superseded, .pending])
+    }
+
+    func testLostConnectionMarksDevicesOfflineAndFailsWaitingCommands() {
+        addLight()
+        service.handle(.connected(secure: true))
+        service.setPower(true, deviceID: "light", source: .gesture)
+
+        service.handle(.disconnected(reason: "Wi-Fi lost", willRetry: true))
+
+        XCTAssertEqual(service.device(id: "light")?.online, false, "No hub, no live device state")
+        XCTAssertEqual(service.commands.last?.outcome, .failed)
+        XCTAssertNil(service.device(id: "light")?.pendingRequestID)
+        XCTAssertEqual(service.notice?.isError, true)
+
+        // Retained availability brings it back after reconnecting.
+        service.handle(.connected(secure: true))
+        receive("hfc/kitchen/light/availability", "online")
+        XCTAssertEqual(service.device(id: "light")?.online, true)
+    }
+
+    func testDeliberateDisconnectIsQuiet() {
+        addLight()
+        service.handle(.connected(secure: true))
+        service.setPower(true, deviceID: "light", source: .touch)
+        service.disconnect()
+        XCTAssertEqual(service.status, .disconnected)
+        XCTAssertEqual(service.commands.last?.outcome, .failed)
+        XCTAssertNil(service.notice, "Going to the background is not an error")
+        now += 5
+        service.tick()
+        XCTAssertNil(service.notice, "No late 'didn't respond' for a command already closed")
     }
 
     // MARK: - Connection status

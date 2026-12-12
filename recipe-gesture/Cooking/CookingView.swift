@@ -3,7 +3,9 @@ import SwiftUI
 /// The main hands-free screen: one step at a time in text readable from about a metre away.
 struct CookingView: View {
     @State private var model: CookingViewModel
-    @State private var pipeline = HandTrackingPipeline()
+    /// Created when tracking starts, not in the initialiser: SwiftUI re-creates this view value
+    /// whenever its parent updates, and each would build a new capture session.
+    @State private var pipeline: HandTrackingPipeline?
     @State private var alertPlayer = AlertPlayer()
     /// Bumped to restart hand tracking, e.g. after the user grants camera access in Settings.
     @State private var trackingAttempt = 0
@@ -58,6 +60,7 @@ struct CookingView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .overlay(alignment: .top) { bannerOverlay }
+        .overlay(alignment: .bottom) { KitchenNoticeOverlay(home: smartHome).padding(.bottom, 88) }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             model.kitchen = smartHome
@@ -116,7 +119,7 @@ struct CookingView: View {
 
             CameraCornerView(
                 tracking: model.tracking,
-                session: pipeline.camera.session,
+                session: pipeline?.camera.session,
                 showPreview: settings.showCameraPreview,
                 showJoints: settings.showHandJoints
             )
@@ -215,6 +218,8 @@ struct CookingView: View {
             model.setCameraStatus(CameraPermission.current == .restricted ? .restricted : .denied)
             return
         }
+        let pipeline = self.pipeline ?? HandTrackingPipeline()
+        self.pipeline = pipeline
         for await event in pipeline.start() {
             model.handle(event)
             if settings.evaluationMode {

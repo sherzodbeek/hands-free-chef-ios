@@ -3,7 +3,9 @@ import SwiftUI
 /// Full-screen hands-free control of the kitchen devices, readable from about a metre away.
 struct KitchenControlView: View {
     @State private var model: KitchenControlViewModel
-    @State private var pipeline = HandTrackingPipeline()
+    /// Created when tracking starts, not in the initialiser: SwiftUI re-creates this view value
+    /// whenever its parent updates, and each would build a new capture session.
+    @State private var pipeline: HandTrackingPipeline?
     @State private var trackingAttempt = 0
     @State private var motion = MotionMonitor()
     @Environment(AppSettings.self) private var settings
@@ -45,6 +47,7 @@ struct KitchenControlView: View {
         }
         .onChange(of: motion.isMoving) { _, moving in model.gesturesPaused = moving }
         .task(id: trackingAttempt) { await runHandTracking() }
+        .task { await runDemoActionsFromLaunchEnvironment() }
         .task(id: model.banner?.id) { await autoDismissBanner() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, model.tracking.cameraStatus == .denied, CameraPermission.current == .authorized {
@@ -52,7 +55,9 @@ struct KitchenControlView: View {
             }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: model.gestureFeedbackCount)
-        .sensoryFeedback(.selection, trigger: model.adjustingLevel)
+        // One tick per 10 % while pinching, not one per frame.
+        .sensoryFeedback(.selection, trigger: model.adjustingLevel.map { $0 / 10 })
+        .overlay(alignment: .bottom) { KitchenNoticeOverlay(home: model.home).padding(.bottom, 96) }
     }
 
     // MARK: - Sections
@@ -82,7 +87,7 @@ struct KitchenControlView: View {
 
             CameraCornerView(
                 tracking: model.tracking,
-                session: pipeline.camera.session,
+                session: pipeline?.camera.session,
                 showPreview: settings.showCameraPreview,
                 showJoints: settings.showHandJoints
             )
@@ -160,8 +165,8 @@ struct KitchenControlView: View {
     private var controls: some View {
         HStack(spacing: 12) {
             controlButton("Previous", systemImage: "chevron.left") { model.perform(.swipeRight) }
-            controlButton("Off", systemImage: "power") { model.perform(.fist) }
-            controlButton("On", systemImage: "power", prominent: true) { model.perform(.openPalm) }
+            controlButton(model.selectedDevice?.config.kind.offLabel ?? "Off", systemImage: "power") { model.perform(.fist) }
+            controlButton(model.selectedDevice?.config.kind.onLabel ?? "On", systemImage: "power", prominent: true) { model.perform(.openPalm) }
             controlButton("Next", systemImage: "chevron.right") { model.perform(.swipeLeft) }
         }
     }
@@ -201,6 +206,8 @@ struct KitchenControlView: View {
             model.tracking.setCameraStatus(CameraPermission.current == .restricted ? .restricted : .denied)
             return
         }
+        let pipeline = self.pipeline ?? HandTrackingPipeline()
+        self.pipeline = pipeline
         for await event in pipeline.start() {
             model.handle(event)
             if settings.evaluationMode {
@@ -208,6 +215,24 @@ struct KitchenControlView: View {
             }
         }
         pipeline.stop()
+    }
+
+    /// DEBUG only, for simulator tests: `HFC_DEMO_ACTIONS=next,on,off,back` performs those
+    /// gestures one second apart, after the devices have had time to appear.
+    private func runDemoActionsFromLaunchEnvironment() async {
+        #if DEBUG
+        guard let actions = ProcessInfo.processInfo.environment["HFC_DEMO_ACTIONS"] else { return }
+        for name in actions.split(separator: ",") {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            switch name {
+            case "next": model.perform(.swipeLeft)
+            case "back": model.perform(.swipeRight)
+            case "on": model.perform(.openPalm)
+            case "off": model.perform(.fist)
+            default: assertionFailure("Unknown HFC_DEMO_ACTIONS entry '\(name)'")
+            }
+        }
+        #endif
     }
 
     private func autoDismissBanner() async {

@@ -58,6 +58,10 @@ nonisolated enum DeviceKind: String, Codable, Sendable, CaseIterable {
         }
     }
 
+    /// Button titles: blinds open and close, everything else switches on and off.
+    var onLabel: String { self == .blinds ? "Open" : "On" }
+    var offLabel: String { self == .blinds ? "Close" : "Off" }
+
     /// What "level" means for this kind, for labels.
     var levelName: String {
         switch self {

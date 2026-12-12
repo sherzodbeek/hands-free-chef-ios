@@ -113,12 +113,15 @@ struct CSVExporter {
     }
 
     static func commandSummaryRows(_ commands: [SmartHomeService.CommandRecord]) -> [(String, String)] {
-        let finished = commands.filter { $0.outcome != .pending }
+        // Pending commands have no result yet; superseded ones were replaced on purpose (the stream
+        // of level updates while pinching), so neither counts towards the success rate.
+        let finished = commands.filter { $0.outcome != .pending && $0.outcome != .superseded }
         let confirmed = finished.filter { $0.outcome == .confirmed }
         let roundTrips = LatencyStats(latencies: confirmed.compactMap(\.roundTripMs))
         let acks = LatencyStats(latencies: commands.compactMap(\.brokerAckMs))
         return [
             ("device_commands", String(finished.count)),
+            ("device_commands_superseded", String(commands.filter { $0.outcome == .superseded }.count)),
             ("device_commands_by_gesture", String(finished.filter { $0.source == .gesture }.count)),
             ("device_commands_confirmed", String(confirmed.count)),
             ("device_commands_timed_out", String(finished.filter { $0.outcome == .timedOut }.count)),

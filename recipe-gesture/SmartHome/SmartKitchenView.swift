@@ -56,14 +56,13 @@ struct SmartKitchenView: View {
             } message: {
                 Text("This device can get hot. Make sure nothing is on or in it that shouldn’t be.")
             }
-            .overlay(alignment: .bottom) { noticeOverlay }
+            .overlay(alignment: .bottom) { KitchenNoticeOverlay(home: home) }
             .onAppear {
                 #if DEBUG
                 // DEBUG only, for simulator screenshots: HFC_HANDS_FREE=1 opens hands-free control.
                 if ProcessInfo.processInfo.environment["HFC_HANDS_FREE"] == "1" { isHandsFree = true }
                 #endif
             }
-            .task(id: home.notice?.id) { await autoDismissNotice() }
         }
     }
 
@@ -117,26 +116,13 @@ struct SmartKitchenView: View {
                         Spacer()
                         Text(Self.outcomeText(record))
                             .font(.footnote.monospacedDigit())
-                            .foregroundStyle(record.outcome == .confirmed ? Color.secondary : (record.outcome == .pending ? .secondary : Color.red))
+                            .foregroundStyle([.timedOut, .failed].contains(record.outcome) ? Color.red : Color.secondary)
                     }
                     .font(.subheadline)
                 }
             }
             .padding()
             .background(.background, in: RoundedRectangle(cornerRadius: 16))
-        }
-    }
-
-    @ViewBuilder
-    private var noticeOverlay: some View {
-        if let notice = home.notice {
-            Label(notice.text, systemImage: notice.isError ? "exclamationmark.triangle.fill" : "info.circle.fill")
-                .font(.subheadline.bold())
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(.regularMaterial, in: Capsule())
-                .padding(.bottom, 12)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
@@ -150,18 +136,42 @@ struct SmartKitchenView: View {
         }
     }
 
-    private func autoDismissNotice() async {
-        guard let id = home.notice?.id else { return }
-        do { try await Task.sleep(for: .seconds(3)) } catch { return }
-        withAnimation { home.clearNotice(id: id) }
-    }
-
     static func outcomeText(_ record: SmartHomeService.CommandRecord) -> String {
         switch record.outcome {
         case .pending: return "sending…"
         case .confirmed: return record.roundTripMs.map { String(format: "%.0f ms", $0) } ?? "done"
         case .timedOut: return "no reply"
         case .failed: return "failed"
+        case .superseded: return "replaced"
+        }
+    }
+}
+
+/// A smart-kitchen message ("Kitchen light didn’t respond.") shown for a few seconds at the
+/// bottom of whichever screen is open.
+struct KitchenNoticeOverlay: View {
+    let home: SmartHomeService
+
+    var body: some View {
+        Group {
+            if let notice = home.notice {
+                Label(notice.text, systemImage: notice.isError ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                    .font(.subheadline.bold())
+                    .multilineTextAlignment(.leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .animation(.snappy, value: home.notice)
+        .task(id: home.notice?.id) {
+            guard let id = home.notice?.id else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            home.clearNotice(id: id)
         }
     }
 }
@@ -200,11 +210,14 @@ struct DeviceCardView: View {
                     isDragging = editing
                     if !editing { onLevel(Int(sliderValue)) }
                 }
+                // Grey while off: the slider then shows the remembered level, not a live one.
+                .tint(device.isOn ? Color.accentColor : Color.secondary)
                 .disabled(!device.online)
                 .accessibilityLabel(device.config.kind.levelName)
+                .accessibilityValue("\(Int(sliderValue)) percent\(device.isOn ? "" : ", off")")
             }
 
-            Button(device.isOn ? "Turn off" : "Turn on") {
+            Button(device.isOn ? (device.config.kind == .blinds ? "Close" : "Turn off") : (device.config.kind == .blinds ? "Open" : "Turn on")) {
                 onPower(!device.isOn)
             }
             .buttonStyle(.bordered)

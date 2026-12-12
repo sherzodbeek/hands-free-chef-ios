@@ -14,6 +14,8 @@ import Observation
 final class SmartHomeService {
     enum ConnectionStatus: Equatable {
         case notConfigured
+        /// Closed on purpose (the app went to the background); reconnects when it returns.
+        case disconnected
         case searching
         case connecting(attempt: Int)
         case connected(secure: Bool)
@@ -29,6 +31,9 @@ final class SmartHomeService {
 
     enum CommandOutcome: String, Sendable {
         case pending, confirmed, timedOut = "timed_out", failed
+        /// Replaced by a newer command for the same device before it was confirmed (e.g. the
+        /// stream of level updates while pinching). Not a failure.
+        case superseded
     }
 
     struct CommandRecord: Identifiable, Equatable {
@@ -111,7 +116,9 @@ final class SmartHomeService {
                 pinnedCA: pinnedCA,
                 tlsServerName: BrokerSettings.tlsServerName,
                 options: options,
-                subscriptions: KitchenTopics.subscriptions
+                subscriptions: KitchenTopics.subscriptions,
+                // A command the app already reported as failed must never run later.
+                messageTimeToLive: Self.commandTimeout
             ))
         }
 
@@ -119,11 +126,15 @@ final class SmartHomeService {
             status = .searching
             let discovery = BrokerDiscovery(serviceType: BrokerSettings.bonjourServiceType)
             self.discovery = discovery
-            discovery.start { [weak self] endpoint in
+            discovery.start(onFound: { [weak self] endpoint in
                 guard let self, self.discovery === discovery else { return }
                 self.discovery = nil
                 self.attach(makeClient(endpoint))
-            }
+            }, onProblem: { [weak self] problem in
+                guard let self, self.discovery === discovery else { return }
+                // Keep browsing: Bonjour resumes by itself once the problem is fixed.
+                self.status = .offline(problem)
+            })
         } else {
             let host = settings.host.trimmingCharacters(in: .whitespaces)
             let port = NWEndpoint.Port(rawValue: UInt16(clamping: settings.port)) ?? 8883
@@ -149,10 +160,22 @@ final class SmartHomeService {
         eventTask = nil
         transport?.stop()
         transport = nil
-        status = .notConfigured
+        packetToRequest.removeAll()
+        earlyStates.removeAll()
+        earlyAvailability.removeAll()
+        status = .disconnected
+        markDevicesUnreachable(failPendingCommands: true)
+    }
+
+    /// With no connection to the hub, nothing is known about the devices: show them offline
+    /// (their retained "online" comes back on reconnect) and end waiting commands.
+    private func markDevicesUnreachable(failPendingCommands: Bool) {
         for index in devices.indices {
             devices[index].online = false
-            devices[index].pendingRequestID = nil
+        }
+        guard failPendingCommands else { return }
+        for record in commands where record.outcome == .pending {
+            finish(record.id, outcome: .failed)
         }
     }
 
@@ -166,6 +189,11 @@ final class SmartHomeService {
             status = .connected(secure: secure)
         case .disconnected(let reason, let willRetry):
             status = willRetry ? .offline(reason) : .failed(reason)
+            let hadPendingCommands = commands.contains { $0.outcome == .pending }
+            markDevicesUnreachable(failPendingCommands: true)
+            if hadPendingCommands {
+                show("Lost the connection to the kitchen hub; the last command may not have arrived.", isError: true)
+            }
         case .message(let message):
             handle(message)
         case .acknowledged(let packetID, let roundTripMs):
@@ -282,7 +310,7 @@ final class SmartHomeService {
 
         // A newer command replaces an unconfirmed older one for the same device.
         if let previous = devices[index].pendingRequestID {
-            finish(previous, outcome: .failed)
+            finish(previous, outcome: .superseded)
         }
         let record = CommandRecord(
             id: command.rid, deviceID: deviceID, deviceName: name, summary: summary,
@@ -346,17 +374,37 @@ final class BrokerDiscovery {
         browser = NWBrowser(for: .bonjour(type: serviceType, domain: nil), using: NWParameters())
     }
 
-    func start(onFound: @escaping (NWEndpoint) -> Void) {
+    /// - Parameters:
+    ///   - onFound: called once, with the first hub found.
+    ///   - onProblem: called when browsing can't proceed (e.g. Local Network access denied).
+    func start(onFound: @escaping (NWEndpoint) -> Void, onProblem: @escaping (String) -> Void) {
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self, !found, let result = results.first else { return }
             found = true
             browser.cancel()
             Task { @MainActor in onFound(result.endpoint) }
         }
+        browser.stateUpdateHandler = { state in
+            let error: NWError
+            switch state {
+            case .waiting(let e), .failed(let e): error = e
+            default: return
+            }
+            let message = Self.describe(error)
+            Task { @MainActor in onProblem(message) }
+        }
         browser.start(queue: .main)
     }
 
     func stop() {
         browser.cancel()
+    }
+
+    private static func describe(_ error: NWError) -> String {
+        // kDNSServiceErr_PolicyDenied: the user declined (or hasn't yet allowed) Local Network access.
+        if case .dns(let code) = error, code == -65570 {
+            return "Allow Local Network access: Settings → Privacy & Security → Local Network → HandsFree Chef."
+        }
+        return "Can’t search this network for the hub (\(error.localizedDescription)). Enter the Mac’s address in Settings."
     }
 }

@@ -175,9 +175,13 @@ final class CookingViewModel {
         let sent = kitchen.setPower(true, deviceID: device.id, source: viaGesture ? .gesture : .touch)
         if viaGesture {
             gestureFeedbackCount += 1
-            banner = sent
-                ? CookingBanner(text: "\(device.config.name) on", systemImage: suggestion.systemImage, isPositive: true)
-                : CookingBanner(text: kitchen.notice?.text ?? "Command not sent", systemImage: "exclamationmark.triangle.fill", isPositive: false)
+            if sent {
+                banner = CookingBanner(text: "\(device.config.name) on", systemImage: suggestion.systemImage, isPositive: true)
+            } else {
+                let notice = kitchen.notice
+                banner = CookingBanner(text: notice?.text ?? "Command not sent", systemImage: "exclamationmark.triangle.fill", isPositive: false)
+                if let notice { kitchen.clearNotice(id: notice.id) } // shown once, as the banner
+            }
         }
     }
 

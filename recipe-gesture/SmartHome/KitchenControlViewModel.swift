@@ -41,7 +41,8 @@ final class KitchenControlViewModel {
 
     @ObservationIgnored private var levelTracker = LevelControlTracker()
     @ObservationIgnored private var quietUntilFrameTime: TimeInterval = -.infinity
-    @ObservationIgnored private var lastLevelSent: (level: Int, at: Date)?
+    /// Last level sent per device (a level already sent to the light must still reach the fan).
+    @ObservationIgnored private var lastLevelSent: [String: (level: Int, at: Date)] = [:]
     @ObservationIgnored private let clock: () -> Date
 
     init(home: SmartHomeService, clock: @escaping () -> Date = Date.init) {
@@ -150,12 +151,12 @@ final class KitchenControlViewModel {
 
     private func sendLevel(_ level: Int, deviceID: String, force: Bool) {
         let now = clock()
-        if let last = lastLevelSent {
+        if let last = lastLevelSent[deviceID] {
             if last.level == level { return }
             if !force && now.timeIntervalSince(last.at) < Self.levelSendInterval { return }
         }
         if home.setLevel(level, deviceID: deviceID, source: .gesture) {
-            lastLevelSent = (level, now)
+            lastLevelSent[deviceID] = (level, now)
         }
     }
 
@@ -169,8 +170,11 @@ final class KitchenControlViewModel {
         banner = CookingBanner(text: text, systemImage: systemImage, isPositive: positive)
     }
 
+    /// Shows why a command wasn't sent as the banner, and takes it out of the bottom notice so
+    /// the same text doesn't appear twice.
     private func showServiceProblem() {
-        let text = home.notice?.text ?? "Command not sent"
-        show(text, systemImage: "exclamationmark.triangle.fill", positive: false)
+        let notice = home.notice
+        show(notice?.text ?? "Command not sent", systemImage: "exclamationmark.triangle.fill", positive: false)
+        if let notice { home.clearNotice(id: notice.id) }
     }
 }
