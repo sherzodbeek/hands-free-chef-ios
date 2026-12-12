@@ -1,4 +1,5 @@
 import AVFoundation
+import ImageIO
 import Foundation
 import os
 
@@ -11,6 +12,9 @@ nonisolated struct FrameSample: Sendable {
     let latencyMs: Double
     /// Frames dropped because Vision was still busy, since `start`.
     let droppedFrames: Int
+    /// The camera's own scene-brightness estimate (EXIF BrightnessValue, APEX Bv), if reported.
+    /// Roughly: below 0 is a dark room, 2–4 a lit kitchen, above 7 daylight.
+    var sceneBrightness: Double? = nil
 }
 
 /// Moves a sample buffer from the camera queue to the Vision queue. Safe because the
@@ -155,7 +159,13 @@ nonisolated final class HandTrackingPipeline: @unchecked Sendable {
         }
         let dropped = state.withLock { $0.droppedFrames }
         let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
-        emit(.frame(FrameSample(hand: detection.hand, timestamp: timestamp, latencyMs: detection.latencyMs, droppedFrames: dropped)))
+        emit(.frame(FrameSample(
+            hand: detection.hand,
+            timestamp: timestamp,
+            latencyMs: detection.latencyMs,
+            droppedFrames: dropped,
+            sceneBrightness: Self.sceneBrightness(of: sampleBuffer)
+        )))
         if let gesture = classifier.process(detection.hand) {
             emit(.gesture(gesture))
         }
@@ -190,6 +200,15 @@ nonisolated final class HandTrackingPipeline: @unchecked Sendable {
             }
         }
         emit(.frameRateChanged(fps))
+    }
+
+    /// Reads the camera's exposure metadata. Auto-exposure hides how dark a room is in the
+    /// pixels themselves, but the camera still reports the measured scene brightness.
+    static func sceneBrightness(of sampleBuffer: CMSampleBuffer) -> Double? {
+        guard let attachments = CMCopyDictionaryOfAttachments(allocator: nil, target: sampleBuffer, attachmentMode: kCMAttachmentMode_ShouldPropagate) as? [String: Any],
+              let exif = attachments[kCGImagePropertyExifDictionary as String] as? [String: Any],
+              let value = exif[kCGImagePropertyExifBrightnessValue as String] as? Double else { return nil }
+        return value
     }
 
     static func frameRate(for thermalState: ProcessInfo.ThermalState) -> Int32 {

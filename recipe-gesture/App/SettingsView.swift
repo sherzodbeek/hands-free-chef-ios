@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(EvaluationLogger.self) private var evaluationLogger
+    @Environment(SmartHomeService.self) private var smartHome
     @State private var isConfirmingReset = false
     @Environment(\.dismiss) private var dismiss
 
@@ -17,6 +18,20 @@ struct SettingsView: View {
                     Text("Cooking mode")
                 } footer: {
                     Text("Joint drawing is a debug aid that shows what the gesture recogniser sees.")
+                }
+
+                Section {
+                    NavigationLink {
+                        BrokerSettingsView()
+                    } label: {
+                        LabeledContent("Kitchen hub", value: hubSummary)
+                    }
+                    Toggle("Flash the light when a timer ends", isOn: $settings.flashLightOnTimer)
+                    Toggle("Suggest kitchen devices while cooking", isOn: $settings.kitchenSuggestions)
+                } header: {
+                    Text("Smart Kitchen")
+                } footer: {
+                    Text("Suggestions: turn the light on when the camera sees a dark room, and the oven on when a step mentions it. ✋ accepts, ✊ dismisses.")
                 }
 
                 Section {
@@ -75,6 +90,17 @@ struct SettingsView: View {
             Text("Evaluation session")
         } footer: {
             Text("A recognised gesture counts for a ground-truth tap if it happened up to 3 s before or 1 s after the tap.")
+        }
+    }
+
+    private var hubSummary: String {
+        switch smartHome.status {
+        case .notConfigured: return "Not set up"
+        case .searching: return "Searching…"
+        case .connecting: return "Connecting…"
+        case .connected: return "Connected"
+        case .offline: return "Offline"
+        case .failed: return "Error"
         }
     }
 

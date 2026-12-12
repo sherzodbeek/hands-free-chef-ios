@@ -90,7 +90,7 @@ struct CookingView: View {
             Spacer(minLength: 8)
 
             CameraCornerView(
-                model: model,
+                tracking: model.tracking,
                 session: pipeline.camera.session,
                 showPreview: settings.showCameraPreview,
                 showJoints: settings.showHandJoints

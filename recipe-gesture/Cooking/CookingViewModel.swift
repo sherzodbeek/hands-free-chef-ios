@@ -18,23 +18,9 @@ struct CookingBanner: Equatable, Identifiable {
     let isPositive: Bool
 }
 
-/// What the front camera is doing, for the corner preview and permission messaging.
-enum CameraStatus: Equatable {
-    case off
-    case starting
-    case running
-    case denied
-    case restricted
-    case unavailable(String)
-}
-
 @Observable
 final class CookingViewModel {
     enum Direction { case forward, backward }
-
-    /// Rolling window used for the live fps / latency readout.
-    private static let statsWindow: TimeInterval = 1.0
-    private static let latencySampleCount = 30
 
     let recipe: Recipe
     private(set) var currentIndex = 0
@@ -47,17 +33,17 @@ final class CookingViewModel {
     /// Incremented whenever any step timer finishes; drives haptic + sound.
     private(set) var timerFinishedCount = 0
 
-    // Hand tracking (updated per frame; only the camera corner and evaluation overlay read these)
-    private(set) var cameraStatus: CameraStatus = .off
-    private(set) var latestHand: HandFrame?
-    private(set) var processedFrameRate: Double = 0
-    private(set) var averageLatencyMs: Double = 0
-    private(set) var captureFrameRate: Int32 = CameraService.nominalFrameRate
-    private(set) var lastGesture: RecognizedGesture?
+    /// Camera, hand and fps/latency state (updated per frame; only small views read it).
+    let tracking = HandTrackingMonitor()
 
     @ObservationIgnored private let clock: () -> Date
-    @ObservationIgnored private var recentFrameTimestamps: [TimeInterval] = []
-    @ObservationIgnored private var recentLatencies: [Double] = []
+
+    var cameraStatus: CameraStatus { tracking.cameraStatus }
+    var latestHand: HandFrame? { tracking.latestHand }
+    var processedFrameRate: Double { tracking.processedFrameRate }
+    var averageLatencyMs: Double { tracking.averageLatencyMs }
+    var captureFrameRate: Int32 { tracking.captureFrameRate }
+    var lastGesture: RecognizedGesture? { tracking.lastGesture }
 
     init(recipe: Recipe, clock: @escaping () -> Date = Date.init) {
         precondition(!recipe.steps.isEmpty, "Recipe '\(recipe.id)' has no steps")
@@ -137,26 +123,12 @@ final class CookingViewModel {
     // MARK: - Hand tracking
 
     func setCameraStatus(_ status: CameraStatus) {
-        cameraStatus = status
-        if status != .running {
-            latestHand = nil
-        }
+        tracking.setCameraStatus(status)
     }
 
     func handle(_ event: HandTrackingEvent) {
-        switch event {
-        case .started:
-            cameraStatus = .running
-        case .failed(let message):
-            cameraStatus = .unavailable(message)
-            latestHand = nil
-        case .frameRateChanged(let fps):
-            captureFrameRate = fps
-        case .frame(let sample):
-            latestHand = sample.hand
-            updateStats(with: sample)
-        case .gesture(let gesture):
-            lastGesture = gesture
+        tracking.handle(event)
+        if case .gesture(let gesture) = event {
             perform(Self.action(for: gesture.type), viaGesture: true)
         }
     }
@@ -168,18 +140,6 @@ final class CookingViewModel {
         case .openPalm: return .startTimer
         case .fist: return .pauseTimer
         }
-    }
-
-    private func updateStats(with sample: FrameSample) {
-        recentFrameTimestamps.append(sample.timestamp)
-        recentFrameTimestamps.removeAll { sample.timestamp - $0 > Self.statsWindow }
-        processedFrameRate = Double(recentFrameTimestamps.count) / Self.statsWindow
-
-        recentLatencies.append(sample.latencyMs)
-        if recentLatencies.count > Self.latencySampleCount {
-            recentLatencies.removeFirst(recentLatencies.count - Self.latencySampleCount)
-        }
-        averageLatencyMs = recentLatencies.reduce(0, +) / Double(recentLatencies.count)
     }
 
     private func apply(_ action: CookingAction) -> CookingBanner {

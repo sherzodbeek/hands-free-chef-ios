@@ -4,7 +4,7 @@ import SwiftUI
 /// Small front-camera preview in the corner of cooking mode. The border turns green
 /// while a hand is detected, so the cook knows the app can see them.
 struct CameraCornerView: View {
-    let model: CookingViewModel
+    let tracking: HandTrackingMonitor
     let session: AVCaptureSession
     let showPreview: Bool
     let showJoints: Bool
@@ -13,15 +13,15 @@ struct CameraCornerView: View {
 
     var body: some View {
         ZStack {
-            switch model.cameraStatus {
+            switch tracking.cameraStatus {
             case .running:
                 if showPreview {
                     CameraPreviewView(session: session)
                     if showJoints {
-                        HandJointOverlay(hand: model.latestHand)
+                        HandJointOverlay(hand: tracking.latestHand)
                     }
                 } else {
-                    statusIcon("hand.raised", text: model.latestHand == nil ? "Watching" : "Hand seen")
+                    statusIcon("hand.raised", text: tracking.latestHand == nil ? "Watching" : "Hand seen")
                 }
             case .off, .starting:
                 ProgressView()
@@ -36,7 +36,7 @@ struct CameraCornerView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(model.latestHand == nil ? Color.secondary.opacity(0.4) : Color.green, lineWidth: 3)
+                .strokeBorder(tracking.latestHand == nil ? Color.secondary.opacity(0.4) : Color.green, lineWidth: 3)
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
@@ -55,8 +55,8 @@ struct CameraCornerView: View {
     }
 
     private var accessibilityText: String {
-        switch model.cameraStatus {
-        case .running: return model.latestHand == nil ? "Camera on, no hand detected" : "Camera on, hand detected"
+        switch tracking.cameraStatus {
+        case .running: return tracking.latestHand == nil ? "Camera on, no hand detected" : "Camera on, hand detected"
         case .off, .starting: return "Camera starting"
         case .denied, .restricted: return "Camera access denied"
         case .unavailable(let message): return message
