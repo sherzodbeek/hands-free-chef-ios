@@ -4,3 +4,7 @@ DerivedData/
 build/
 .DS_Store
 .build/
+simulator/runtime/
+simulator/.venv/
+simulator/__pycache__/
+recipe-gesture/Resources/mqtt-ca.pem
