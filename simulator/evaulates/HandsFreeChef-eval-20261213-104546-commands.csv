@@ -1,0 +1,65 @@
+sent_at,device,command,source,outcome,broker_ack_ms,round_trip_ms
+2026-12-13T05:46:21.917Z,oven,on,gesture,confirmed,51.453,84.085
+2026-12-13T05:46:32.252Z,light,on,gesture,confirmed,9.156,43.953
+2026-12-13T05:46:35.144Z,light,level 98,gesture,confirmed,8.254,37.504
+2026-12-13T05:46:35.393Z,light,level 86,gesture,confirmed,6.097,45.824
+2026-12-13T05:46:35.625Z,light,level 77,gesture,confirmed,6.304,44.605
+2026-12-13T05:46:35.889Z,light,level 66,gesture,confirmed,8.073,36.332
+2026-12-13T05:46:36.093Z,light,level 60,gesture,confirmed,7.865,36.617
+2026-12-13T05:46:36.323Z,light,level 54,gesture,confirmed,13.743,41.595
+2026-12-13T05:46:36.692Z,light,level 48,gesture,confirmed,7.955,37.188
+2026-12-13T05:46:36.892Z,light,level 47,gesture,confirmed,7.137,45.250
+2026-12-13T05:46:37.125Z,light,level 44,gesture,confirmed,7.033,38.167
+2026-12-13T05:46:37.354Z,light,level 40,gesture,confirmed,29.758,66.394
+2026-12-13T05:46:39.873Z,light,level 42,gesture,confirmed,8.134,38.749
+2026-12-13T05:46:40.094Z,light,level 62,gesture,confirmed,8.214,42.184
+2026-12-13T05:46:40.322Z,light,level 77,gesture,confirmed,6.959,36.939
+2026-12-13T05:46:40.594Z,light,level 89,gesture,confirmed,6.108,45.863
+2026-12-13T05:46:40.687Z,light,level 85,gesture,confirmed,6.396,37.546
+2026-12-13T05:46:44.254Z,fan,on,gesture,confirmed,7.254,34.708
+2026-12-13T05:46:46.773Z,fan,level 94,gesture,confirmed,80.765,111.640
+2026-12-13T05:46:46.990Z,fan,level 76,gesture,confirmed,6.723,41.156
+2026-12-13T05:46:47.224Z,fan,level 70,gesture,confirmed,8.354,120.682
+2026-12-13T05:46:47.459Z,fan,level 61,gesture,confirmed,8.245,36.482
+2026-12-13T05:46:47.687Z,fan,level 58,gesture,confirmed,9.099,41.366
+2026-12-13T05:46:47.920Z,fan,level 53,gesture,confirmed,6.769,38.779
+2026-12-13T05:46:48.153Z,fan,level 54,gesture,confirmed,8.263,43.588
+2026-12-13T05:46:48.623Z,fan,level 51,gesture,confirmed,118.705,122.523
+2026-12-13T05:46:48.854Z,fan,level 46,gesture,confirmed,67.100,103.886
+2026-12-13T05:46:49.091Z,fan,level 41,gesture,confirmed,7.421,38.695
+2026-12-13T05:46:49.353Z,fan,level 37,gesture,superseded,91.056,
+2026-12-13T05:46:49.459Z,fan,level 36,gesture,confirmed,7.046,46.183
+2026-12-13T05:46:51.874Z,fan,level 37,gesture,confirmed,101.354,189.129
+2026-12-13T05:46:52.092Z,fan,level 30,gesture,confirmed,6.586,45.659
+2026-12-13T05:46:52.157Z,fan,level 28,gesture,confirmed,7.204,44.316
+2026-12-13T05:46:52.388Z,fan,level 35,gesture,confirmed,7.251,37.233
+2026-12-13T05:46:52.591Z,fan,level 55,gesture,confirmed,6.520,40.271
+2026-12-13T05:46:52.821Z,fan,level 67,gesture,confirmed,7.183,38.751
+2026-12-13T05:46:53.053Z,fan,level 74,gesture,confirmed,59.990,93.849
+2026-12-13T05:46:53.254Z,fan,level 80,gesture,confirmed,6.970,37.712
+2026-12-13T05:46:53.487Z,fan,level 85,gesture,confirmed,8.482,38.792
+2026-12-13T05:46:53.719Z,fan,level 75,gesture,confirmed,7.739,33.808
+2026-12-13T05:46:53.786Z,fan,level 69,gesture,confirmed,8.200,39.560
+2026-12-13T05:46:57.846Z,oven,off,gesture,confirmed,8.906,38.590
+2026-12-13T05:47:00.951Z,kettle,on,gesture,confirmed,35.109,61.725
+2026-12-13T05:47:04.885Z,blinds,on,gesture,confirmed,36.507,66.597
+2026-12-13T05:47:07.381Z,blinds,level 98,gesture,confirmed,10.217,37.329
+2026-12-13T05:47:07.589Z,blinds,level 86,gesture,confirmed,8.158,37.606
+2026-12-13T05:47:07.821Z,blinds,level 80,gesture,confirmed,6.196,34.137
+2026-12-13T05:47:08.064Z,blinds,level 72,gesture,confirmed,8.694,42.632
+2026-12-13T05:47:08.290Z,blinds,level 65,gesture,confirmed,31.075,61.184
+2026-12-13T05:47:08.495Z,blinds,level 59,gesture,confirmed,8.900,35.432
+2026-12-13T05:47:08.696Z,blinds,level 53,gesture,confirmed,6.357,37.486
+2026-12-13T05:47:08.825Z,blinds,level 50,gesture,confirmed,17.571,50.710
+2026-12-13T05:47:11.177Z,blinds,level 48,gesture,confirmed,8.776,39.841
+2026-12-13T05:47:11.397Z,blinds,level 33,gesture,confirmed,68.129,99.906
+2026-12-13T05:47:11.631Z,blinds,level 22,gesture,confirmed,8.329,38.179
+2026-12-13T05:47:11.892Z,blinds,level 13,gesture,confirmed,89.893,100.749
+2026-12-13T05:47:13.278Z,blinds,level 16,gesture,confirmed,7.403,40.002
+2026-12-13T05:47:13.494Z,blinds,level 57,gesture,confirmed,68.181,108.508
+2026-12-13T05:47:13.731Z,blinds,level 84,gesture,confirmed,6.829,34.282
+2026-12-13T05:47:14.389Z,blinds,level 100,gesture,confirmed,7.148,38.075
+2026-12-13T05:47:17.583Z,light,off,gesture,confirmed,17.371,47.110
+2026-12-13T05:47:21.346Z,fan,off,gesture,confirmed,80.054,108.882
+2026-12-13T05:47:27.317Z,kettle,off,gesture,confirmed,145.313,149.900
+2026-12-13T05:47:30.485Z,blinds,off,gesture,confirmed,95.557,126.920
